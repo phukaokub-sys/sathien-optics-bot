@@ -1971,48 +1971,86 @@ def capture_inbox(user_id, msg_type, text="", line_message_id=""):
         print(f"[WARN] Inbox capture: {e}")
 
 
+# Bright "pop" versions of each promo colour, readable on top of a photo
+PROMO_POP = {"#1E6B7A": "#5EEAD4", "#1B2740": "#93C5FD", "#7A4E2D": "#FDBA74",
+             "#B42318": "#FCA5A5", "#2F7D4F": "#86EFAC", "#B45309": "#FDE68A"}
+
+
+def _promo_price(p):
+    price = (p.get("price") or "").strip()
+    if not price:
+        return ""
+    return price if any(ch in price for ch in "฿บาท") else f"฿{price.rstrip('-')}"
+
+
+def build_promo_bubble(p):
+    accent = p.get("color") if re.fullmatch(r"#[0-9A-Fa-f]{6}", p.get("color") or "") else BRAND_COAT
+    pop = PROMO_POP.get(accent.upper(), "#FDE68A")
+    title = (p.get("title") or "โปรโมชั่น").strip()
+    tag = (p.get("tag") or "").strip() or "🔥 โปรเด็ด"
+    price = _promo_price(p)
+    img = p.get("image_url")
+    img_url = (f"{BASE_URL}{img}" if img.startswith("/") else img) if img else ""
+
+    pill = lambda text, bg, color="#FFFFFF": {
+        "type": "box", "layout": "vertical", "backgroundColor": bg, "cornerRadius": "20px",
+        "paddingTop": "5px", "paddingBottom": "5px", "paddingStart": "12px", "paddingEnd": "12px",
+        "contents": [{"type": "text", "text": text, "size": "xs", "weight": "bold", "color": color}]}
+
+    headline = [
+        {"type": "text", "text": title, "size": "xxl", "weight": "bold", "color": "#FFFFFF", "wrap": True, "maxLines": 3},
+        *([{"type": "text", "text": price, "size": "3xl", "weight": "bold", "color": pop, "margin": "sm"}] if price else []),
+    ]
+    top_row = {"type": "box", "layout": "horizontal", "contents": [
+        {"type": "box", "layout": "vertical", "flex": 0, "contents": [pill(tag, accent if img_url else "#FFFFFF33")]},
+        {"type": "box", "layout": "vertical", "flex": 1, "contents": []},
+        *([{"type": "box", "layout": "vertical", "flex": 0, "contents": [pill(f"⏳ ถึง {th_date(p['expires_on'])}", "#000000B3")]}]
+          if p.get("expires_on") else [])]}
+
+    if img_url:
+        hero = {"type": "box", "layout": "vertical", "paddingAll": "0px", "contents": [
+            {"type": "image", "url": img_url, "size": "full", "aspectRatio": "4:5", "aspectMode": "cover", "gravity": "top"},
+            {"type": "box", "layout": "vertical", "position": "absolute", "offsetTop": "14px",
+             "offsetStart": "14px", "offsetEnd": "14px", "contents": [top_row]},
+            {"type": "box", "layout": "vertical", "position": "absolute", "offsetBottom": "0px",
+             "offsetStart": "0px", "offsetEnd": "0px", "paddingAll": "18px", "paddingTop": "64px",
+             "background": {"type": "linearGradient", "angle": "0deg", "startColor": "#000000E6",
+                            "centerColor": "#00000080", "endColor": "#00000000"},
+             "contents": headline}]}
+    else:
+        hero = {"type": "box", "layout": "vertical", "paddingAll": "18px", "paddingBottom": "24px",
+                "background": {"type": "linearGradient", "angle": "135deg", "startColor": accent, "endColor": BRAND_INK},
+                "contents": [top_row, {"type": "box", "layout": "vertical", "margin": "xxl", "contents": headline}]}
+
+    lines = [l.strip() for l in (p.get("details") or "").split("\n") if l.strip()][:6]
+    details = [{"type": "box", "layout": "horizontal", "spacing": "sm", "margin": "sm" if i else "none", "contents": [
+        {"type": "text", "text": "✦", "size": "sm", "color": accent, "flex": 0, "weight": "bold"},
+        {"type": "text", "text": l, "size": "sm", "color": "#334155", "wrap": True, "flex": 1}]} for i, l in enumerate(lines)]
+
+    body = [hero]
+    if details:
+        body.append({"type": "box", "layout": "vertical", "paddingAll": "16px", "paddingBottom": "4px", "contents": details})
+
+    return {
+        "type": "bubble", "size": "mega",
+        "body": {"type": "box", "layout": "vertical", "paddingAll": "0px", "contents": body},
+        "footer": {"type": "box", "layout": "vertical", "spacing": "sm", "paddingAll": "16px", "contents": [
+            {"type": "button", "style": "primary", "color": accent, "height": "md",
+             "action": {"type": "message", "label": "💬 สนใจโปรนี้", "text": f"{PROMO_INTEREST_PREFIX} {title}"[:300]}},
+            {"type": "button", "style": "link", "height": "sm", "color": BRAND_INK,
+             "action": {"type": "uri", "label": "📞 โทรหาร้าน", "uri": f"tel:{SHOP_PHONE_NOK}"}}]},
+        "styles": {"footer": {"separator": False}}
+    }
+
+
 def build_promotion_carousel(promos):
     if not promos:
         return TextMessage(text=(
             "ตอนนี้ร้านยังไม่มีโปรโมชั่นพิเศษครับ\n"
             "ทักแชทสอบถามคุณเสถียร / คุณนกได้เลย ยินดีให้คำปรึกษาครับ 👓"))
-    bubbles = []
-    for p in promos[:10]:
-        accent = p.get("color") or BRAND_COAT
-        title = (p.get("title") or "โปรโมชั่น").strip()
-        body = []
-        if p.get("tag"):
-            body.append({"type": "box", "layout": "baseline", "contents": [
-                {"type": "text", "text": p["tag"].strip(), "size": "xs", "weight": "bold", "color": accent, "wrap": True}]})
-        body.append({"type": "text", "text": title, "size": "xl", "weight": "bold", "color": BRAND_INK,
-                     "wrap": True, "margin": "sm"})
-        if (p.get("price") or "").strip():
-            price = p["price"].strip()
-            price = price if any(ch in price for ch in "฿บาท") else f"฿{price.rstrip('-')}"
-            body.append({"type": "text", "text": price, "size": "xxl", "weight": "bold", "color": accent, "margin": "sm"})
-        lines = [l.strip() for l in (p.get("details") or "").split("\n") if l.strip()][:6]
-        for line in lines:
-            body.append({"type": "text", "text": line, "size": "sm", "color": "#4A5568", "wrap": True, "margin": "sm"})
-        if p.get("expires_on"):
-            body.append({"type": "text", "text": f"ถึง {th_date(p['expires_on'])} เท่านั้น", "size": "xs",
-                         "color": BRAND_MUTED, "margin": "md"})
-        bubble = {
-            "type": "bubble", "size": "kilo",
-            "body": {"type": "box", "layout": "vertical", "paddingAll": "16px", "contents": body},
-            "footer": {"type": "box", "layout": "vertical", "spacing": "sm", "contents": [
-                {"type": "button", "style": "primary", "color": accent, "height": "sm",
-                 "action": {"type": "message", "label": "สนใจโปรนี้", "text": f"{PROMO_INTEREST_PREFIX} {title}"[:300]}},
-                {"type": "button", "style": "link", "height": "sm", "color": BRAND_INK,
-                 "action": {"type": "uri", "label": "โทรหาร้าน", "uri": f"tel:{SHOP_PHONE_NOK}"}}
-            ]}
-        }
-        img = p.get("image_url")
-        if img:
-            bubble["hero"] = {"type": "image", "url": f"{BASE_URL}{img}" if img.startswith("/") else img,
-                              "size": "full", "aspectRatio": "1:1", "aspectMode": "cover"}
-        bubbles.append(bubble)
+    bubbles = [build_promo_bubble(p) for p in promos[:10]]
     contents = bubbles[0] if len(bubbles) == 1 else {"type": "carousel", "contents": bubbles}
-    return FlexMessage(alt_text="โปรโมชั่น เสถียรการแว่น", contents=FlexContainer.from_json(json.dumps(contents)))
+    return FlexMessage(alt_text="โปรโมชั่น เสถียรการแว่น 🔥", contents=FlexContainer.from_json(json.dumps(contents)))
 
 
 # ---------------------------- Dashboard API ----------------------------

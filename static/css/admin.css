@@ -172,6 +172,18 @@ body.admin { background: var(--paper); padding-bottom: 92px; }
 .switch input:focus-visible + .track-s { box-shadow: 0 0 0 3px rgba(30,107,122,.3); }
 
 /* LINE-style preview */
+.lp2-hero { position: relative; width: 100%; aspect-ratio: 4/5; background: #222 center/cover no-repeat; }
+.lp2-plain { position: relative; padding: 16px 16px 22px; }
+.lp2-pills { display: flex; justify-content: space-between; gap: 6px; padding: 12px 12px 0; }
+.lp2-plain .lp2-pills { padding: 0; }
+.lp2-pill { padding: 4px 10px; border-radius: 20px; color: #fff; font-size: 12px; font-weight: 700; }
+.lp2-pill.dark { background: rgba(0,0,0,.7); }
+.lp2-shade { position: absolute; left: 0; right: 0; bottom: 0; padding: 56px 16px 16px;
+             background: linear-gradient(0deg, rgba(0,0,0,.9), rgba(0,0,0,.5) 50%, rgba(0,0,0,0)); }
+.lp2-title { color: #fff; font-size: 22px; font-weight: 700; line-height: 1.25; }
+.lp2-price { margin-top: 4px; font-size: 30px; font-weight: 800; }
+.lp2-details { padding: 14px 16px 0; font-size: 13px; color: #334155; display: grid; gap: 4px; }
+
 .line-preview { margin-top: 8px; padding: 18px; border-radius: 16px; background: #8CABD9; }
 .line-preview .lbl { margin: 0 0 10px; color: #fff; font-size: 13px; font-weight: 600; }
 .lp-card { width: 260px; max-width: 100%; overflow: hidden; border-radius: 16px; background: #fff; }

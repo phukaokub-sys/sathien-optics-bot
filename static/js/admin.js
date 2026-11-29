@@ -435,23 +435,24 @@
     return new File([blob], "promo.jpg", { type: "image/jpeg" });
   }
 
+  const POP = { "#1E6B7A": "#5EEAD4", "#1B2740": "#93C5FD", "#7A4E2D": "#FDBA74", "#B42318": "#FCA5A5", "#2F7D4F": "#86EFAC", "#B45309": "#FDE68A" };
   function renderLinePreview() {
     const title = $("#p_title").value.trim() || "ชื่อโปรโมชั่น";
     let price = $("#p_price").value.trim();
     if (price && !/[฿บาท]/.test(price)) price = `฿${price.replace(/-$/, "")}`;
-    const details = $("#p_details").value.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 6).join("\n");
+    const tag = $("#p_tag").value.trim() || "🔥 โปรเด็ด";
+    const details = $("#p_details").value.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 6);
     const exp = $("#p_exp").value;
-    $("#lpCard").innerHTML = `
-      ${promoPreviewUrl ? `<div class="lp-hero" style="background-image:url('${esc(promoPreviewUrl)}')"></div>` : ""}
-      <div class="lp-body">
-        ${$("#p_tag").value.trim() ? `<div class="lp-tag" style="color:${promoColor}">${esc($("#p_tag").value.trim())}</div>` : ""}
-        <div class="lp-title">${esc(title)}</div>
-        ${price ? `<div class="lp-price" style="color:${promoColor}">${esc(price)}</div>` : ""}
-        ${details ? `<div class="lp-detail">${esc(details)}</div>` : ""}
-        ${exp ? `<div class="lp-exp">ถึง ${thDate(exp)} เท่านั้น</div>` : ""}
-      </div>
-      <div class="lp-btn" style="background:${promoColor}">สนใจโปรนี้</div>
-      <div class="lp-link">โทรหาร้าน</div>`;
+    const pop = POP[promoColor] || "#FDE68A";
+    const pills = `<div class="lp2-pills"><span class="lp2-pill" style="background:${promoPreviewUrl ? promoColor : "rgba(255,255,255,.2)"}">${esc(tag)}</span>${exp ? `<span class="lp2-pill dark">⏳ ถึง ${thDate(exp)}</span>` : ""}</div>`;
+    const head = `<div class="lp2-title">${esc(title)}</div>${price ? `<div class="lp2-price" style="color:${pop}">${esc(price)}</div>` : ""}`;
+    const hero = promoPreviewUrl
+      ? `<div class="lp2-hero" style="background-image:url('${esc(promoPreviewUrl)}')">${pills}<div class="lp2-shade">${head}</div></div>`
+      : `<div class="lp2-plain" style="background:linear-gradient(135deg, ${promoColor}, #1B2740)">${pills}<div style="margin-top:28px">${head}</div></div>`;
+    $("#lpCard").innerHTML = `${hero}
+      ${details.length ? `<div class="lp2-details">${details.map((d) => `<div><b style="color:${promoColor}">✦</b> ${esc(d)}</div>`).join("")}</div>` : ""}
+      <div class="lp-btn" style="background:${promoColor};margin-top:14px">💬 สนใจโปรนี้</div>
+      <div class="lp-link">📞 โทรหาร้าน</div>`;
   }
   ["#p_title", "#p_price", "#p_tag", "#p_details", "#p_exp"].forEach((s) => $(s).addEventListener("input", renderLinePreview));
 

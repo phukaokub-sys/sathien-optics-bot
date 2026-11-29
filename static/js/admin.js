@@ -263,8 +263,11 @@
     const initials = esc((t.display_name || "?").trim().slice(0, 1));
     const msgs = t.messages.slice(-8).map((m) => m.type === "image"
       ? `<button class="bubble-img" data-img="${esc(m.line_message_id)}" aria-label="ดูรูปจากลูกค้า"></button>`
-      : `<div class="bubble">${esc(m.text)}</div>`).join("");
-    const hasText = t.messages.some((m) => m.type === "text");
+      : m.kind === "button"
+        ? `<div class="bubble bubble-btn" title="ลูกค้ากดปุ่มในการ์ด">${esc(m.text)}</div>`
+        : `<div class="bubble">${esc(m.text)}</div>`).join("");
+    const hasText = !!t.has_typed_text;
+    const interests = (t.interests || []).map((x) => `<span class="chip interest">สนใจ ${esc(x)}</span>`).join(" ");
     const parsed = hasText ? `
       <div class="parsed">
         <div class="row"><span class="k">ชื่อ</span><span class="v">${esc(s.name) || '<span class="missing">ไม่พบ</span>'}</span></div>
@@ -279,6 +282,7 @@
           <div style="flex:1;min-width:0"><h3 class="card-title">${esc(t.display_name)}</h3><p class="card-meta">${timeAgo(t.messages[t.messages.length - 1].created_at)}</p></div>
           ${t.has_image ? '<span class="chip ok">มีรูป/สลิป</span>' : ""}
         </div>
+        ${interests ? `<p class="card-note">${interests}</p>` : ""}
         <div class="bubbles">${msgs}</div>
         ${parsed}
         ${missing.length ? `<p class="card-note"><span class="chip warn">ขาด ${esc(missing.join(", "))}</span></p>` : ""}

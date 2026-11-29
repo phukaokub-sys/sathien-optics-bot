@@ -2001,7 +2001,7 @@ def build_promotion_carousel(promos):
             "body": {"type": "box", "layout": "vertical", "paddingAll": "16px", "contents": body},
             "footer": {"type": "box", "layout": "vertical", "spacing": "sm", "contents": [
                 {"type": "button", "style": "primary", "color": accent, "height": "sm",
-                 "action": {"type": "message", "label": "สนใจโปรนี้", "text": f"สนใจโปร: {title}"[:300]}},
+                 "action": {"type": "message", "label": "สนใจโปรนี้", "text": f"{PROMO_INTEREST_PREFIX} {title}"[:300]}},
                 {"type": "button", "style": "link", "height": "sm", "color": BRAND_INK,
                  "action": {"type": "uri", "label": "โทรหาร้าน", "uri": f"tel:{SHOP_PHONE_NOK}"}}
             ]}
@@ -2040,14 +2040,35 @@ def _promo_view(p):
         "is_active": bool(p.get("is_active"))}
 
 
+PROMO_INTEREST_PREFIX = "สนใจโปร:"
+
+def is_button_text(text):
+    """Texts our own cards/menus send on the customer's behalf (never a name or address)."""
+    t = (text or "").strip()
+    return t.startswith(PROMO_INTEREST_PREFIX) or t.startswith("สนใจ") and len(t) < 60 and "ครับ" in t[-5:] \
+        or t.replace(" ", "") in {"ติดตามแว่น/พัสดุ", "โปรโมชั่น", "พิกัดบูทสัปดาห์นี้", "บริการหลังการขาย", "โทรติดต่อร้าน"}
+
+
 def _inbox_view():
     threads = database.get_inbox_threads()
     for t in threads:
-        texts = [m["text"] for m in t["messages"] if m["type"] == "text" and m["text"]]
+        texts, interests = [], []
+        for m in t["messages"]:
+            if m["type"] != "text" or not m["text"]:
+                continue
+            if is_button_text(m["text"]):
+                m["kind"] = "button"            # sent by a card button, not typed by the customer
+                if m["text"].startswith(PROMO_INTEREST_PREFIX):
+                    interests.append(m["text"][len(PROMO_INTEREST_PREFIX):].strip())
+            else:
+                texts.append(m["text"])
         sug = address_parser.parse(texts) if texts else {"name": "", "phone": "", "address": "", "postcode": "", "missing": []}
-        if not sug.get("phone") and t.get("known_phone"):
-            sug["phone"] = t["known_phone"]
-            sug["missing"] = [m for m in sug.get("missing", []) if m != "เบอร์โทร"]
+        known = re.sub(r"\D", "", t.get("known_phone") or "")
+        if not sug.get("phone") and address_parser.valid_phone(known):
+            sug["phone"] = known
+            sug["missing"] = [x for x in sug.get("missing", []) if x != "เบอร์โทร"]
+        t["interests"] = interests
+        t["has_typed_text"] = bool(texts)
         t["suggestion"] = sug
         t["has_image"] = any(m["type"] == "image" for m in t["messages"])
     return threads
@@ -2386,6 +2407,7 @@ def ensure_rich_menu_v3():
         if cur.status_code == 200:
             info = _rq.get(f"https://api.line.me/v2/bot/richmenu/{cur.json().get('richMenuId')}", headers=h, timeout=10)
             if info.status_code == 200 and info.json().get("name") == RICH_MENU_NAME:
+                print("[INFO] Rich menu v3 already live", flush=True)
                 return  # already live
         created = _rq.post("https://api.line.me/v2/bot/richmenu", headers={**h, "Content-Type": "application/json"},
                            data=json.dumps(rich_menu_v3_payload()), timeout=15)
@@ -2396,9 +2418,9 @@ def ensure_rich_menu_v3():
                           headers={**h, "Content-Type": "image/jpeg"}, data=f.read(), timeout=30)
         up.raise_for_status()
         _rq.post(f"https://api.line.me/v2/bot/user/all/richmenu/{rm_id}", headers=h, timeout=10).raise_for_status()
-        print(f"[SUCCESS] Rich menu v3 is now the default ({rm_id})")
+        print(f"[SUCCESS] Rich menu v3 is now the default ({rm_id})", flush=True)
     except Exception as e:
-        print(f"[WARN] Rich menu v3 not applied: {e}")
+        print(f"[WARN] Rich menu v3 not applied: {e}", flush=True)
 
 
 @handler.add(FollowEvent)

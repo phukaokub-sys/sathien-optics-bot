@@ -34,11 +34,14 @@ def restore_db_from_cloud(max_retries=3):
         print("[INFO] Cloud DB persistence not configured (GITHUB_TOKEN/GITHUB_REPO unset). Using local SQLite.")
         return False
 
-    url = f"https://api.github.com/repos/{repo}/contents/sathien_optics.db?ref={branch}"
+    # cache-busting: GitHub can serve a cached (older) copy for up to ~60s after a backup
+    url = f"https://api.github.com/repos/{repo}/contents/sathien_optics.db?ref={branch}&_={int(time.time() * 1000)}"
     headers = {
         "Authorization": f"token {token}",
         "Accept": "application/vnd.github.v3+json",
-        "User-Agent": "Sathien-Optics-Bot"
+        "User-Agent": "Sathien-Optics-Bot",
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache"
     }
 
     for attempt in range(max_retries):

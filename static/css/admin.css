@@ -144,6 +144,8 @@ body.admin { background: var(--paper); padding-bottom: 92px; }
 .bubble-img { justify-self: start; width: 120px; height: 160px; border-radius: 12px; background: #E3E7ED center/cover no-repeat;
               border: 0; cursor: zoom-in; opacity: 0; transition: opacity .3s; }
 .bubble-img.loaded { opacity: 1; }
+.bubble-btn { background: #FFF4E0; color: #8A5A00; font-size: 14px; }
+.chip.interest { background: #FFF4E0; color: #8A5A00; }
 .parsed { display: grid; gap: 6px; margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--coat-tint); font-size: 14px; }
 .parsed .row { display: flex; gap: 8px; }
 .parsed .k { width: 64px; flex: none; color: var(--coat); font-weight: 600; }

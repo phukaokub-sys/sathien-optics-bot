@@ -3,7 +3,7 @@
 <head>
   {% include "_shop_head.html" %}
   <meta name="robots" content="noindex">
-  <link rel="stylesheet" href="/static/css/admin.css?v=3">
+  <link rel="stylesheet" href="/static/css/admin.css?v=4">
   <title>หลังร้าน - เสถียรการแว่น</title>
 </head>
 <body class="admin">
@@ -169,6 +169,12 @@
       <div class="quick"><button type="button" id="removePhoto" hidden>เอารูปออก</button></div>
     </div>
     <div class="field">
+      <span class="label">รูปตัวอย่างสินค้า <span class="opt">(กรอบ เลนส์ ฯลฯ สูงสุด 8 รูป)</span></span>
+      <div class="gal-grid" id="galGrid"></div>
+      <input type="file" id="p_gallery" accept="image/*" multiple hidden>
+      <p class="hint">ลูกค้าเห็น 3 รูปแรกในการ์ด กดแล้วเปิดดูรูปทั้งหมดแบบใหญ่ได้</p>
+    </div>
+    <div class="field">
       <label class="label" for="p_title">ชื่อโปรโมชั่น</label>
       <input class="input" id="p_title" placeholder="เช่น แว่นกรองแสงพร้อมกรอบ">
     </div>
@@ -236,6 +242,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span><button id="toastAction" hidden></button></div>
 <div class="lightbox" id="lightbox"><img alt="รูปจากลูกค้า"></div>
 
-<script src="/static/js/admin.js?v=3"></script>
+<script src="/static/js/admin.js?v=4"></script>
 </body>
 </html>

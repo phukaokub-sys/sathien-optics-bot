@@ -1983,7 +1983,42 @@ def _promo_price(p):
     return price if any(ch in price for ch in "฿บาท") else f"฿{price.rstrip('-')}"
 
 
-def build_promo_bubble(p):
+def _promo_gallery_strip(p, images):
+    """Row of up to 3 square product photos; tapping opens the full gallery page."""
+    if not images:
+        return None
+    link = f"{BASE_URL}/p/{p['id']}" if p.get("id") else BASE_URL
+    shown = images[:3]
+    extra = len(images) - 3
+    cells = []
+    for i, im in enumerate(shown):
+        url = f"{BASE_URL}{im['image_url']}" if im["image_url"].startswith("/") else im["image_url"]
+        inner = [{"type": "image", "url": url, "size": "full", "aspectRatio": "1:1", "aspectMode": "cover",
+                  "action": {"type": "uri", "label": "ดูรูป", "uri": link}}]
+        if i == 2 and extra > 0:
+            inner.append({"type": "box", "layout": "vertical", "position": "absolute", "offsetTop": "0px",
+                          "offsetBottom": "0px", "offsetStart": "0px", "offsetEnd": "0px",
+                          "backgroundColor": "#00000080", "justifyContent": "center", "alignItems": "center",
+                          "contents": [{"type": "text", "text": f"+{extra}", "size": "xl", "weight": "bold", "color": "#FFFFFF"}]})
+        cell = {"type": "box", "layout": "vertical", "flex": 1, "contents": [
+            {"type": "box", "layout": "vertical", "cornerRadius": "10px", "contents": inner}]}
+        cap = (im.get("caption") or "").strip()
+        if cap:
+            cell["contents"].append({"type": "text", "text": cap, "size": "xxs", "color": BRAND_MUTED,
+                                     "margin": "xs", "maxLines": 1, "align": "center"})
+        cells.append(cell)
+    while len(cells) < 3:
+        cells.append({"type": "box", "layout": "vertical", "flex": 1, "contents": []})
+    return {"type": "box", "layout": "vertical", "paddingStart": "16px", "paddingEnd": "16px", "paddingTop": "14px",
+            "contents": [
+                {"type": "box", "layout": "horizontal", "contents": [
+                    {"type": "text", "text": "ตัวอย่างสินค้า", "size": "xs", "weight": "bold", "color": BRAND_INK, "flex": 1},
+                    {"type": "text", "text": f"ดูทั้งหมด {len(images)} รูป ›", "size": "xs", "color": BRAND_COAT,
+                     "align": "end", "action": {"type": "uri", "label": "ดูทั้งหมด", "uri": link}}]},
+                {"type": "box", "layout": "horizontal", "spacing": "sm", "margin": "sm", "contents": cells}]}
+
+
+def build_promo_bubble(p, images=None):
     accent = p.get("color") if re.fullmatch(r"#[0-9A-Fa-f]{6}", p.get("color") or "") else BRAND_COAT
     pop = PROMO_POP.get(accent.upper(), "#FDE68A")
     title = (p.get("title") or "โปรโมชั่น").strip()
@@ -2028,6 +2063,9 @@ def build_promo_bubble(p):
         {"type": "text", "text": l, "size": "sm", "color": "#334155", "wrap": True, "flex": 1}]} for i, l in enumerate(lines)]
 
     body = [hero]
+    strip = _promo_gallery_strip(p, images or [])
+    if strip:
+        body.append(strip)
     if details:
         body.append({"type": "box", "layout": "vertical", "paddingAll": "16px", "paddingBottom": "4px", "contents": details})
 
@@ -2048,7 +2086,9 @@ def build_promotion_carousel(promos):
         return TextMessage(text=(
             "ตอนนี้ร้านยังไม่มีโปรโมชั่นพิเศษครับ\n"
             "ทักแชทสอบถามคุณเสถียร / คุณนกได้เลย ยินดีให้คำปรึกษาครับ 👓"))
-    bubbles = [build_promo_bubble(p) for p in promos[:10]]
+    promos = promos[:10]
+    imgs = database.get_promo_images_map([p["id"] for p in promos if p.get("id")])
+    bubbles = [build_promo_bubble(p, imgs.get(p.get("id"), [])) for p in promos]
     contents = bubbles[0] if len(bubbles) == 1 else {"type": "carousel", "contents": bubbles}
     return FlexMessage(alt_text="โปรโมชั่น เสถียรการแว่น 🔥", contents=FlexContainer.from_json(json.dumps(contents)))
 
@@ -2073,9 +2113,12 @@ def _order_view(o):
     }
 
 
-def _promo_view(p):
+def _promo_view(p, images=None):
+    if images is None:
+        images = database.get_promo_images(p["id"])
     return {k: p.get(k) for k in ("id", "title", "price", "tag", "details", "color", "image_url", "expires_on", "sort_order")} | {
-        "is_active": bool(p.get("is_active"))}
+        "is_active": bool(p.get("is_active")),
+        "images": [{"id": i["id"], "image_url": i["image_url"], "caption": i.get("caption") or ""} for i in images]}
 
 
 PROMO_INTEREST_PREFIX = "สนใจโปร:"
@@ -2124,6 +2167,12 @@ def admin_classic():
     return admin_legacy()
 
 
+def _all_promo_views():
+    promos = database.get_all_promotions()
+    imgs = database.get_promo_images_map([p["id"] for p in promos])
+    return [_promo_view(p, imgs.get(p["id"], [])) for p in promos]
+
+
 @app.route("/admin/api/state", methods=["GET"])
 @admin_required
 def admin_api_state():
@@ -2131,7 +2180,7 @@ def admin_api_state():
     return jsonify({
         "orders": [_order_view(o) for o in database.get_orders_for_board()],
         "inbox": _inbox_view(),
-        "promotions": [_promo_view(p) for p in database.get_all_promotions()],
+        "promotions": _all_promo_views(),
         "schedules": database.get_all_schedules(),
         "today": datetime.now().strftime("%Y-%m-%d"),
     })
@@ -2230,18 +2279,9 @@ def admin_api_save_promotion():
         image_url = ""
     upload = request.files.get("image")
     if upload and upload.filename:
-        ext = os.path.splitext(upload.filename)[1].lower() or ".jpg"
-        if ext not in ALLOWED_PROMO_EXT:
-            return jsonify({"ok": False, "error": "รองรับเฉพาะรูป JPG / PNG / WEBP"}), 400
-        data = upload.read()
-        if len(data) > 8 * 1024 * 1024:
-            return jsonify({"ok": False, "error": "รูปใหญ่เกิน 8 MB"}), 400
-        safe_name = f"promo_{int(time.time())}_{secrets.token_hex(4)}{ext}"
-        filepath = os.path.join(PROMOTIONS_FOLDER, safe_name)
-        with open(filepath, "wb") as out:
-            out.write(data)
-        image_url = f"/static/promotions/{safe_name}"
-        database.async_upload_file_to_cloud(filepath, f"uploads/promotions/{safe_name}")
+        image_url, err = _save_promo_upload(upload, "promo")
+        if err:
+            return jsonify({"ok": False, "error": err}), 400
     color = f.get("color") or BRAND_COAT
     if not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
         color = BRAND_COAT
@@ -2249,6 +2289,71 @@ def admin_api_save_promotion():
                                   (f.get("details") or "").strip(), color, image_url,
                                   (f.get("expires_on") or "").strip(), 1 if f.get("is_active", "1") == "1" else 0)
     return jsonify({"ok": True, "promotion": _promo_view(database.get_promotion(pid))})
+
+
+def _save_promo_upload(upload, prefix="promo"):
+    """Validate and store an uploaded promo photo; returns (url, error)."""
+    ext = os.path.splitext(upload.filename or "")[1].lower() or ".jpg"
+    if ext not in ALLOWED_PROMO_EXT:
+        return None, "รองรับเฉพาะรูป JPG / PNG / WEBP"
+    data = upload.read()
+    if len(data) > 8 * 1024 * 1024:
+        return None, "รูปใหญ่เกิน 8 MB"
+    safe_name = f"{prefix}_{int(time.time())}_{secrets.token_hex(4)}{ext}"
+    filepath = os.path.join(PROMOTIONS_FOLDER, safe_name)
+    with open(filepath, "wb") as out:
+        out.write(data)
+    database.async_upload_file_to_cloud(filepath, f"uploads/promotions/{safe_name}")
+    return f"/static/promotions/{safe_name}", None
+
+
+@app.route("/admin/api/promotions/<int:promo_id>/images", methods=["POST"])
+@admin_required
+def admin_api_promo_add_image(promo_id):
+    _api_guard()
+    if not database.get_promotion(promo_id):
+        return jsonify({"ok": False, "error": "ไม่พบโปรโมชั่น"}), 404
+    upload = request.files.get("image")
+    if not upload:
+        return jsonify({"ok": False, "error": "ไม่พบรูป"}), 400
+    url, err = _save_promo_upload(upload, "item")
+    if err:
+        return jsonify({"ok": False, "error": err}), 400
+    img_id = database.add_promo_image(promo_id, url, (request.form.get("caption") or "").strip()[:40])
+    if not img_id:
+        return jsonify({"ok": False, "error": f"ใส่รูปได้สูงสุด {database.PROMO_IMAGES_MAX} รูปต่อโปร"}), 400
+    return jsonify({"ok": True, "promotion": _promo_view(database.get_promotion(promo_id))})
+
+
+@app.route("/admin/api/promo_images/<int:img_id>", methods=["POST"])
+@admin_required
+def admin_api_promo_image_caption(img_id):
+    _api_guard()
+    database.update_promo_image_caption(img_id, ((request.get_json(force=True) or {}).get("caption") or "").strip()[:40])
+    return jsonify({"ok": True})
+
+
+@app.route("/admin/api/promo_images/<int:img_id>/delete", methods=["POST"])
+@admin_required
+def admin_api_promo_image_delete(img_id):
+    _api_guard()
+    database.delete_promo_image(img_id)
+    return jsonify({"ok": True})
+
+
+@app.route("/p/<int:promo_id>", methods=["GET"])
+def promo_gallery(promo_id):
+    p = database.get_promotion(promo_id)
+    today = datetime.now().strftime("%Y-%m-%d")
+    if not p or not p.get("is_active") or (p.get("expires_on") and p["expires_on"] < today):
+        return render_template("promo_gallery.html", promo=None), 404
+    basic_id = get_bot_basic_id()
+    chat_link = f"https://line.me/R/oaMessage/{basic_id}/?{_urlquote(PROMO_INTEREST_PREFIX + ' ' + p['title'])}" if basic_id else ""
+    accent = p.get("color") if re.fullmatch(r"#[0-9A-Fa-f]{6}", p.get("color") or "") else BRAND_COAT
+    return render_template("promo_gallery.html", promo=p, images=database.get_promo_images(promo_id),
+                           price=_promo_price(p), accent=accent, pop=PROMO_POP.get(accent.upper(), "#FDE68A"),
+                           details=[l.strip() for l in (p.get("details") or "").split("\n") if l.strip()],
+                           expires=th_date(p.get("expires_on")), chat_link=chat_link)
 
 
 @app.route("/admin/api/promotions/<int:promo_id>/active", methods=["POST"])

@@ -832,6 +832,16 @@ def migrate_v2():
     _add_column(cur, "orders", "notified_stage", "INTEGER DEFAULT 0")
     _add_column(cur, "promotions", "expires_on", "TEXT")
     _add_column(cur, "line_users", "picture_url", "TEXT")
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS promo_images (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        promo_id INTEGER NOT NULL,
+        image_url TEXT NOT NULL,
+        caption TEXT DEFAULT '',
+        sort_order INTEGER DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
     conn.commit()
     conn.close()
 
@@ -1076,6 +1086,56 @@ def save_booth_schedule(schedule_id, date_range, location, note, is_active=1):
     else:
         conn.execute("INSERT INTO booth_schedules (date_range, location, note, is_active) VALUES (?, ?, ?, ?)",
                      (date_range, location, note, is_active))
+    conn.commit()
+    conn.close()
+    async_backup_db()
+
+# ---------- Promotion product photos (gallery) ----------
+PROMO_IMAGES_MAX = 8
+
+def get_promo_images(promo_id):
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM promo_images WHERE promo_id = ? ORDER BY sort_order ASC, id ASC", (promo_id,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+def get_promo_images_map(promo_ids):
+    if not promo_ids:
+        return {}
+    conn = get_db()
+    q = ",".join("?" * len(promo_ids))
+    rows = conn.execute(f"SELECT * FROM promo_images WHERE promo_id IN ({q}) ORDER BY sort_order ASC, id ASC", list(promo_ids)).fetchall()
+    conn.close()
+    out = {}
+    for r in rows:
+        out.setdefault(r["promo_id"], []).append(dict(r))
+    return out
+
+def add_promo_image(promo_id, image_url, caption=""):
+    conn = get_db()
+    cur = conn.cursor()
+    n = cur.execute("SELECT COUNT(*) FROM promo_images WHERE promo_id = ?", (promo_id,)).fetchone()[0]
+    if n >= PROMO_IMAGES_MAX:
+        conn.close()
+        return None
+    cur.execute("INSERT INTO promo_images (promo_id, image_url, caption, sort_order) VALUES (?, ?, ?, ?)",
+                (promo_id, image_url, caption, n))
+    img_id = cur.lastrowid
+    conn.commit()
+    conn.close()
+    async_backup_db()
+    return img_id
+
+def update_promo_image_caption(img_id, caption):
+    conn = get_db()
+    conn.execute("UPDATE promo_images SET caption = ? WHERE id = ?", (caption, img_id))
+    conn.commit()
+    conn.close()
+    async_backup_db()
+
+def delete_promo_image(img_id):
+    conn = get_db()
+    conn.execute("DELETE FROM promo_images WHERE id = ?", (img_id,))
     conn.commit()
     conn.close()
     async_backup_db()

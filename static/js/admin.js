@@ -341,7 +341,7 @@
         <div class="promo-thumb" ${p.image_url ? `style="background-image:url('${esc(p.image_url)}')"` : ""}>${p.image_url ? "" : "ไม่มีรูป"}</div>
         <div style="min-width:0">
           <h3 class="card-title">${esc(p.title)}</h3>
-          <p class="card-meta">${p.price ? `<span class="promo-price">${esc(p.price)}</span>` : ""}${p.tag ? ` · ${esc(p.tag)}` : ""}</p>
+          <p class="card-meta">${p.price ? `<span class="promo-price">${esc(p.price)}</span>` : ""}${p.tag ? ` · ${esc(p.tag)}` : ""}${p.images && p.images.length ? ` · 🖼 ${p.images.length} รูป` : ""}</p>
           ${p.expires_on ? `<p class="card-meta">${daysUntil(p.expires_on) < 0 ? '<span class="chip due-late">หมดเขตแล้ว ลูกค้าไม่เห็น</span>' : `ถึง ${thDate(p.expires_on)}`}</p>` : ""}
           <div class="promo-row">
             <label class="switch"><input type="checkbox" data-act="active" ${p.is_active ? "checked" : ""}><span class="track-s"></span>${p.is_active ? "แสดงอยู่" : "ซ่อนอยู่"}</label>
@@ -384,6 +384,72 @@
 
   // ---- promo sheet
   let editingPromo = null, promoBlob = null, promoPreviewUrl = "", removeImage = false, promoColor = SWATCHES[0];
+  let gallery = [];   // {id?, url, caption, file?, uploading?}
+  const GAL_MAX = 8;
+
+  function renderGallery() {
+    const g = $("#galGrid");
+    g.innerHTML = gallery.map((it, i) => `
+      <div class="gal-item ${it.uploading ? "uploading" : ""}" data-i="${i}">
+        <div class="gal-thumb" style="background-image:url('${esc(it.url)}')"></div>
+        <button type="button" class="gal-del" data-del="${i}" aria-label="ลบรูปนี้">×</button>
+        <input class="gal-cap" data-cap="${i}" maxlength="40" placeholder="คำบรรยาย" value="${esc(it.caption || "")}">
+      </div>`).join("") + (gallery.length < GAL_MAX ? `
+      <button type="button" class="gal-add" id="galAdd"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><br>เพิ่มรูป</span></button>` : "");
+    renderLinePreview();
+  }
+
+  async function uploadGalleryItem(promoId, it) {
+    const fd = new FormData();
+    fd.append("image", it.file, "item.jpg");
+    fd.append("caption", it.caption || "");
+    const res = await api(`/admin/api/promotions/${promoId}/images`, { body: fd });
+    return res.promotion;
+  }
+
+  $("#galGrid").addEventListener("click", async (e) => {
+    if (e.target.closest("#galAdd")) return $("#p_gallery").click();
+    const del = e.target.closest("[data-del]");
+    if (del) {
+      const it = gallery[+del.dataset.del];
+      gallery.splice(+del.dataset.del, 1); renderGallery();
+      if (it.id) { try { await api(`/admin/api/promo_images/${it.id}/delete`, { body: {} }); syncPromo(editingPromo && editingPromo.id); } catch (err) { toast(err.message); } }
+    }
+  });
+  $("#galGrid").addEventListener("change", async (e) => {
+    const inp = e.target.closest("[data-cap]"); if (!inp) return;
+    const it = gallery[+inp.dataset.cap]; it.caption = inp.value.trim(); renderLinePreview();
+    if (it.id) { try { await api(`/admin/api/promo_images/${it.id}`, { body: { caption: it.caption } }); } catch (err) { toast(err.message); } }
+  });
+  $("#galGrid").addEventListener("input", (e) => { const inp = e.target.closest("[data-cap]"); if (inp) { gallery[+inp.dataset.cap].caption = inp.value; renderLinePreview(); } });
+
+  $("#p_gallery").addEventListener("change", async (e) => {
+    const files = [...e.target.files].slice(0, GAL_MAX - gallery.length);
+    e.target.value = "";
+    for (const f of files) {
+      let file; try { file = await compressImage(f, 1080, 0.85); } catch { file = f; }
+      if (file.size > 8 * 1024 * 1024) { toast("มีรูปใหญ่เกินไป ข้ามไป 1 รูป"); continue; }
+      const it = { url: URL.createObjectURL(file), caption: "", file };
+      gallery.push(it);
+      if (editingPromo && editingPromo.id) {
+        it.uploading = true; renderGallery();
+        try {
+          const p = await uploadGalleryItem(editingPromo.id, it);
+          const saved = p.images[p.images.length - 1];
+          Object.assign(it, { id: saved.id, uploading: false, file: null });
+          syncPromo(editingPromo.id, p);
+        } catch (err) { gallery.splice(gallery.indexOf(it), 1); toast(err.message); }
+      }
+      renderGallery();
+    }
+  });
+
+  function syncPromo(id, fresh) {
+    if (!id) return;
+    const i = state.promotions.findIndex((p) => p.id === id);
+    if (fresh && i >= 0) state.promotions[i] = fresh;
+    renderPromos();
+  }
   $("#swatches").innerHTML = SWATCHES.map((c) => `<button type="button" class="swatch" style="background:${c}" data-c="${c}" aria-label="สี ${c}" aria-pressed="false"></button>`).join("");
   $("#swatches").addEventListener("click", (e) => { const b = e.target.closest("[data-c]"); if (b) { promoColor = b.dataset.c; paintSwatches(); renderLinePreview(); } });
   function paintSwatches() { $$("#swatches .swatch").forEach((s) => s.setAttribute("aria-pressed", String(s.dataset.c === promoColor))); }
@@ -406,7 +472,8 @@
     $("#p_active").checked = p ? p.is_active : true;
     promoColor = (p && SWATCHES.includes(p.color)) ? p.color : SWATCHES[0];
     promoPreviewUrl = p && p.image_url ? p.image_url : "";
-    setPhoto(promoPreviewUrl); paintSwatches(); renderLinePreview();
+    gallery = (p && p.images ? p.images : []).map((im) => ({ id: im.id, url: im.image_url, caption: im.caption }));
+    setPhoto(promoPreviewUrl); paintSwatches(); renderGallery();
     openSheet("#promoSheet");
   }
 
@@ -449,7 +516,9 @@
     const hero = promoPreviewUrl
       ? `<div class="lp2-hero" style="background-image:url('${esc(promoPreviewUrl)}')">${pills}<div class="lp2-shade">${head}</div></div>`
       : `<div class="lp2-plain" style="background:linear-gradient(135deg, ${promoColor}, #1B2740)">${pills}<div style="margin-top:28px">${head}</div></div>`;
-    $("#lpCard").innerHTML = `${hero}
+    const strip = gallery.length ? `<div class="lp2-strip"><div class="lp2-strip-h"><span>ตัวอย่างสินค้า</span><span>ดูทั้งหมด ${gallery.length} รูป ›</span></div>
+      <div class="lp2-thumbs">${gallery.slice(0, 3).map((it, i) => `<div class="lp2-thumb" style="background-image:url('${esc(it.url)}')">${i === 2 && gallery.length > 3 ? `<div class="lp2-more">+${gallery.length - 3}</div>` : ""}</div>`).join("")}</div></div>` : "";
+    $("#lpCard").innerHTML = `${hero}${strip}
       ${details.length ? `<div class="lp2-details">${details.map((d) => `<div><b style="color:${promoColor}">✦</b> ${esc(d)}</div>`).join("")}</div>` : ""}
       <div class="lp-btn" style="background:${promoColor};margin-top:14px">💬 สนใจโปรนี้</div>
       <div class="lp-link">📞 โทรหาร้าน</div>`;
@@ -473,6 +542,11 @@
     const btn = $("#promoSave"); busy(btn, true, promoBlob ? "กำลังอัปโหลดรูป" : "กำลังบันทึก");
     try {
       const res = await api("/admin/api/promotions", { body: fd });
+      const queued = gallery.filter((it) => !it.id && it.file);
+      for (let k = 0; k < queued.length; k++) {
+        busy(btn, true, `กำลังอัปโหลดรูป ${k + 1}/${queued.length}`);
+        try { res.promotion = await uploadGalleryItem(res.promotion.id, queued[k]); } catch (err) { toast(err.message); }
+      }
       const i = state.promotions.findIndex((p) => p.id === res.promotion.id);
       if (i >= 0) state.promotions[i] = res.promotion; else state.promotions.unshift(res.promotion);
       renderPromos(); closeSheet();

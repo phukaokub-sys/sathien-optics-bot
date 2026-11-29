@@ -260,3 +260,24 @@ body.admin { background: var(--paper); padding-bottom: 92px; }
 @media (prefers-reduced-motion: reduce) {
   .sheet, .toast, .scrim, .switch .track-s::after { transition: none !important; }
 }
+
+/* product gallery in promo sheet */
+.gal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.gal-item { position: relative; min-width: 0; }
+.gal-thumb { aspect-ratio: 1/1; border-radius: 12px; background: #E3E7ED center/cover no-repeat; }
+.gal-item.uploading .gal-thumb { opacity: .5; }
+.gal-item.uploading::after { content: ""; position: absolute; top: calc(50% - 30px); left: calc(50% - 12px); width: 24px; height: 24px;
+  border-radius: 50%; border: 3px solid rgba(27,39,64,.25); border-top-color: var(--ink); animation: spin .7s linear infinite; }
+.gal-cap { width: 100%; min-width: 0; box-sizing: border-box; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 13px; }
+.gal-del { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border: 0; border-radius: 50%;
+  background: rgba(27,39,64,.75); color: #fff; font-size: 16px; line-height: 30px; cursor: pointer; }
+.gal-add { aspect-ratio: 1/1; width: 100%; min-width: 0; display: grid; place-items: center; gap: 4px; border: 2px dashed #C9CED6; border-radius: 12px;
+  background: #fff; color: var(--ink-soft); font: inherit; font-size: 13px; cursor: pointer; text-align: center; }
+.gal-add svg { width: 26px; height: 26px; }
+/* gallery strip in LINE preview */
+.lp2-strip { padding: 12px 16px 0; }
+.lp2-strip-h { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--ink); }
+.lp2-strip-h span:last-child { color: var(--coat); font-weight: 500; }
+.lp2-thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+.lp2-thumb { position: relative; aspect-ratio: 1/1; border-radius: 10px; background: #E3E7ED center/cover no-repeat; overflow: hidden; }
+.lp2-more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.5); color: #fff; font-size: 20px; font-weight: 700; }

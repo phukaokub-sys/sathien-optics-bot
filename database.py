@@ -786,5 +786,296 @@ def delete_appointment(appointment_id):
     conn.close()
     async_backup_db()
 
+# ============================================================
+# v2 additions (Nov 2026) - only ADD tables/columns, never drop
+# ============================================================
+_backup_timer = None
+_backup_timer_lock = threading.Lock()
+
+def debounced_backup(delay_seconds=90):
+    """Group many small writes (e.g. incoming chat messages) into one cloud backup."""
+    global _backup_timer
+    with _backup_timer_lock:
+        if _backup_timer and _backup_timer.is_alive():
+            return
+        _backup_timer = threading.Timer(delay_seconds, backup_db_to_cloud)
+        _backup_timer.daemon = True
+        _backup_timer.start()
+
+def _add_column(cursor, table, column, ddl):
+    cols = [r[1] for r in cursor.execute(f"PRAGMA table_info({table})").fetchall()]
+    if column not in cols:
+        cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+def migrate_v2():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS inbox_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        line_user_id TEXT NOT NULL,
+        msg_type TEXT DEFAULT 'text',
+        text TEXT,
+        line_message_id TEXT,
+        used_order_id INTEGER,
+        dismissed INTEGER DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_inbox_user ON inbox_messages(line_user_id, created_at)")
+    _add_column(cur, "orders", "due_date", "TEXT")
+    _add_column(cur, "orders", "delivery", "TEXT DEFAULT 'ship'")
+    _add_column(cur, "orders", "notify_customer", "INTEGER DEFAULT 1")
+    _add_column(cur, "orders", "notified_stage", "INTEGER DEFAULT 0")
+    _add_column(cur, "promotions", "expires_on", "TEXT")
+    _add_column(cur, "line_users", "picture_url", "TEXT")
+    conn.commit()
+    conn.close()
+
+# ---------- Order stages (3 simple steps) ----------
+STAGE_LABELS = {1: "กำลังทำแว่น", 2: "แว่นเสร็จแล้ว", 3: "ส่งแล้ว"}
+
+def order_stage(status):
+    """Map any old or new status text to 1/2/3 without changing stored data."""
+    s = status or ""
+    if any(k in s for k in ["จัดส่งแล้ว", "ส่งแล้ว", "ส่งมอบ", "รับแล้ว", "รับแว่นแล้ว"]):
+        return 3
+    if "เสร็จ" in s:
+        return 2
+    return 1
+
+def _unique_order_no(cursor, phone):
+    base = f"SO-{datetime.now().strftime('%y%m%d')}-{phone[-4:] if len(phone) >= 4 else '0000'}"
+    order_no, n = base, 2
+    while cursor.execute("SELECT 1 FROM orders WHERE order_no = ?", (order_no,)).fetchone():
+        order_no = f"{base}-{n}"
+        n += 1
+    return order_no
+
+def create_order_v2(line_user_id, customer_name, phone, address, order_details="",
+                    delivery="ship", due_date="", notify_customer=1, inbox_ids=None):
+    conn = get_db()
+    cur = conn.cursor()
+    order_no = _unique_order_no(cur, phone)
+    cur.execute("""
+    INSERT INTO orders (order_no, line_user_id, customer_name, phone, address, order_details,
+                        status, due_date, delivery, notify_customer, notified_stage)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+    """, (order_no, line_user_id or "", customer_name, phone, address, order_details,
+          STAGE_LABELS[1], due_date, delivery, 1 if notify_customer else 0))
+    order_id = cur.lastrowid
+    if inbox_ids:
+        cur.executemany("UPDATE inbox_messages SET used_order_id = ? WHERE id = ?",
+                        [(order_id, int(i)) for i in inbox_ids])
+    if line_user_id and phone:
+        cur.execute("UPDATE line_users SET phone = ? WHERE user_id = ?", (phone, line_user_id))
+    conn.commit()
+    conn.close()
+    async_backup_db()
+    return order_id, order_no
+
+def get_order(order_id):
+    conn = get_db()
+    row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+def get_orders_for_board(limit=200):
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM orders ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    conn.close()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["stage"] = order_stage(d.get("status"))
+        out.append(d)
+    return out
+
+def update_order_fields(order_id, **fields):
+    allowed = {"customer_name", "phone", "address", "order_details", "due_date",
+               "delivery", "notify_customer", "tracking_no", "status", "notified_stage", "line_user_id"}
+    sets = {k: v for k, v in fields.items() if k in allowed}
+    if not sets:
+        return
+    conn = get_db()
+    cols = ", ".join(f"{k} = ?" for k in sets)
+    conn.execute(f"UPDATE orders SET {cols}, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                 (*sets.values(), order_id))
+    conn.commit()
+    conn.close()
+    async_backup_db()
+
+def get_orders_by_user(line_user_id, limit=10):
+    if not line_user_id:
+        return []
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM orders WHERE line_user_id = ? ORDER BY id DESC LIMIT ?",
+                        (line_user_id, limit)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+def find_orders_by_phone_or_no(query, limit=5):
+    q = (query or "").strip().upper()
+    digits = "".join(ch for ch in q if ch.isdigit())
+    conn = get_db()
+    if q.startswith("SO-"):
+        rows = conn.execute("SELECT * FROM orders WHERE UPPER(order_no) = ?", (q,)).fetchall()
+    elif len(digits) in (9, 10):
+        rows = conn.execute("SELECT * FROM orders WHERE REPLACE(REPLACE(phone,'-',''),' ','') LIKE ? ORDER BY id DESC LIMIT ?",
+                            (f"%{digits[-9:]}", limit)).fetchall()
+    else:
+        rows = []
+    conn.close()
+    return [dict(r) for r in rows]
+
+def bind_orders_to_user(order_ids, line_user_id):
+    """Link orders to a LINE account only if they are not linked to someone else yet."""
+    if not order_ids or not line_user_id:
+        return
+    conn = get_db()
+    conn.executemany("UPDATE orders SET line_user_id = ? WHERE id = ? AND (line_user_id IS NULL OR line_user_id = '')",
+                     [(line_user_id, i) for i in order_ids])
+    conn.commit()
+    conn.close()
+    async_backup_db()
+
+# ---------- Inbox (customer chat messages the bot can see) ----------
+INBOX_KEEP_DAYS = 30
+
+def add_inbox_message(line_user_id, msg_type, text="", line_message_id=""):
+    if not line_user_id:
+        return
+    conn = get_db()
+    conn.execute("INSERT INTO inbox_messages (line_user_id, msg_type, text, line_message_id) VALUES (?, ?, ?, ?)",
+                 (line_user_id, msg_type, text, line_message_id))
+    conn.commit()
+    conn.close()
+    debounced_backup()
+
+def purge_old_inbox():
+    """Only removes chat copies that were never turned into an order (privacy). Orders are kept."""
+    conn = get_db()
+    cur = conn.execute(f"DELETE FROM inbox_messages WHERE used_order_id IS NULL AND created_at < datetime('now', '-{INBOX_KEEP_DAYS} days')")
+    removed = cur.rowcount
+    conn.commit()
+    conn.close()
+    return removed
+
+def get_inbox_threads(hours=72, limit_users=40):
+    conn = get_db()
+    rows = conn.execute(f"""
+    SELECT m.*, u.display_name, u.picture_url, u.phone AS known_phone
+    FROM inbox_messages m LEFT JOIN line_users u ON u.user_id = m.line_user_id
+    WHERE m.dismissed = 0 AND m.used_order_id IS NULL
+      AND m.created_at >= datetime('now', '-{int(hours)} hours')
+    ORDER BY m.created_at ASC
+    """).fetchall()
+    conn.close()
+    threads = {}
+    for r in rows:
+        d = dict(r)
+        t = threads.setdefault(d["line_user_id"], {
+            "line_user_id": d["line_user_id"], "display_name": d.get("display_name") or "ลูกค้า LINE",
+            "picture_url": d.get("picture_url") or "", "known_phone": d.get("known_phone") or "",
+            "messages": []})
+        t["messages"].append({"id": d["id"], "type": d["msg_type"], "text": d.get("text") or "",
+                              "line_message_id": d.get("line_message_id") or "", "created_at": d["created_at"]})
+    out = sorted(threads.values(), key=lambda t: t["messages"][-1]["created_at"], reverse=True)
+    return out[:limit_users]
+
+def dismiss_inbox_user(line_user_id):
+    conn = get_db()
+    conn.execute("UPDATE inbox_messages SET dismissed = 1 WHERE line_user_id = ? AND used_order_id IS NULL", (line_user_id,))
+    conn.commit()
+    conn.close()
+    debounced_backup(5)
+
+def update_line_user_profile(user_id, display_name="", picture_url=""):
+    if not user_id:
+        return
+    conn = get_db()
+    conn.execute("""
+    INSERT INTO line_users (user_id, display_name, picture_url, last_seen) VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(user_id) DO UPDATE SET
+        display_name = CASE WHEN excluded.display_name != '' THEN excluded.display_name ELSE display_name END,
+        picture_url = CASE WHEN excluded.picture_url != '' THEN excluded.picture_url ELSE picture_url END,
+        last_seen = CURRENT_TIMESTAMP
+    """, (user_id, display_name, picture_url))
+    conn.commit()
+    conn.close()
+
+def get_line_user(user_id):
+    conn = get_db()
+    row = conn.execute("SELECT * FROM line_users WHERE user_id = ?", (user_id,)).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+# ---------- Promotions & booth helpers ----------
+def get_customer_promotions():
+    today = datetime.now().strftime("%Y-%m-%d")
+    conn = get_db()
+    rows = conn.execute("""SELECT * FROM promotions WHERE is_active = 1
+                           AND (expires_on IS NULL OR expires_on = '' OR expires_on >= ?)
+                           ORDER BY sort_order ASC, id ASC""", (today,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+def save_promotion(promo_id, title, price, tag, details, color, image_url, expires_on, is_active):
+    conn = get_db()
+    cur = conn.cursor()
+    if promo_id:
+        cur.execute("""UPDATE promotions SET title=?, price=?, tag=?, details=?, color=?, image_url=?,
+                       expires_on=?, is_active=? WHERE id=?""",
+                    (title, price, tag, details, color, image_url, expires_on, is_active, promo_id))
+    else:
+        top = cur.execute("SELECT COALESCE(MIN(sort_order), 0) FROM promotions").fetchone()[0]
+        cur.execute("""INSERT INTO promotions (title, price, tag, details, color, image_url, expires_on, is_active, sort_order)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (title, price, tag, details, color, image_url, expires_on, is_active, top - 1))
+        promo_id = cur.lastrowid
+    conn.commit()
+    conn.close()
+    async_backup_db()
+    return promo_id
+
+def get_promotion(promo_id):
+    conn = get_db()
+    row = conn.execute("SELECT * FROM promotions WHERE id = ?", (promo_id,)).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+def set_promotion_active(promo_id, is_active):
+    conn = get_db()
+    conn.execute("UPDATE promotions SET is_active = ? WHERE id = ?", (1 if is_active else 0, promo_id))
+    conn.commit()
+    conn.close()
+    async_backup_db()
+
+def reorder_promotions(ordered_ids):
+    conn = get_db()
+    conn.executemany("UPDATE promotions SET sort_order = ? WHERE id = ?",
+                     [(i, int(pid)) for i, pid in enumerate(ordered_ids)])
+    conn.commit()
+    conn.close()
+    async_backup_db()
+
+def get_all_schedules():
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM booth_schedules ORDER BY is_active DESC, id DESC LIMIT 30").fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+def save_booth_schedule(schedule_id, date_range, location, note, is_active=1):
+    conn = get_db()
+    if schedule_id:
+        conn.execute("UPDATE booth_schedules SET date_range=?, location=?, note=?, is_active=? WHERE id=?",
+                     (date_range, location, note, is_active, schedule_id))
+    else:
+        conn.execute("INSERT INTO booth_schedules (date_range, location, note, is_active) VALUES (?, ?, ?, ?)",
+                     (date_range, location, note, is_active))
+    conn.commit()
+    conn.close()
+    async_backup_db()
+
 if __name__ == "__main__":
     init_db()

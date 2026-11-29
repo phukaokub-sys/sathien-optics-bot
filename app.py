@@ -23,9 +23,11 @@ from linebot.v3.messaging import (
     FlexMessage,
     FlexContainer
 )
+from linebot.v3.messaging import MessagingApiBlob
 from linebot.v3.webhooks import (
     MessageEvent,
     TextMessageContent,
+    ImageMessageContent,
     FollowEvent
 )
 
@@ -49,6 +51,9 @@ if not _flask_secret:
         print("[WARN] FLASK_SECRET_KEY not set - admin logins will reset when the server restarts.")
 app.secret_key = _flask_secret
 app.permanent_session_lifetime = timedelta(days=30)
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SECURE"] = bool(os.getenv("RENDER"))  # HTTPS on Render
 
 # Admin password: set ADMIN_PASSWORD in Render. The old default is kept only so the shop
 # is never locked out of the dashboard; a warning is printed until it is changed.
@@ -84,6 +89,20 @@ def admin_required(f):
 
 # Initialize database
 database.init_db()
+database.migrate_v2()
+try:
+    _purged = database.purge_old_inbox()
+    if _purged:
+        print(f"[INFO] Removed {_purged} old chat copies that never became orders (privacy).")
+except Exception as _e:
+    print(f"[WARN] Inbox purge skipped: {_e}")
+
+# LINE free plan has a small monthly push quota, so pushes are opt-in:
+# - ADMIN_LINE_ALERTS=on  -> push new-order/slip alerts to admins (default OFF)
+# - FORM_CONFIRM_PUSH=on  -> push a confirmation after web forms (default OFF)
+# Replies (when a customer taps a menu button) are always free and unaffected.
+ADMIN_LINE_ALERTS = os.getenv("ADMIN_LINE_ALERTS", "off").strip().lower() == "on"
+FORM_CONFIRM_PUSH = os.getenv("FORM_CONFIRM_PUSH", "off").strip().lower() == "on"
 
 CHANNEL_SECRET = os.getenv("LINE_CHANNEL_SECRET", "").strip()
 CHANNEL_ACCESS_TOKEN = os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "").strip()
@@ -658,6 +677,9 @@ def build_prescription_bubble(rx, base_url=BASE_URL):
     return bubble
 
 def get_promotion_flex():
+    return build_promotion_carousel(database.get_customer_promotions())
+
+def _legacy_promotion_flex():
     promos = database.get_active_promotions()
     if not promos:
         return TextMessage(text="👓 แพ็กเกจแว่นตายอดนิยม เสถียรการแว่น:\n\n• ชุดกรอบแว่นแฟชั่นน้ำหนักเบา (เลือกได้ทั้งร้าน)\n• ชุดเลนส์ Blue Block ถนอมสายตาหน้าจอคอม/มือถือ\n• ชุดเลนส์ Auto Photochromic ออกแดดเปลี่ยนสีอัจฉริยะ\n• ชุดเลนส์โปรเกรสซีฟ ไร้รอยต่อ ชัดครบทุกระยะ\n\n✨ บริการตรวจวัดสายตาฟรีด้วยระบบคอมพิวเตอร์\n📞 ปรึกษาคุณนก: 085-433-6699 หรือคุณเสถียร: 092-393-7770 ได้เลยครับ")
@@ -1267,7 +1289,10 @@ def build_prescription_alert_flex(user_msg, user_id="", user_name=""):
 def notify_all_admins(alert_text, flex_message=None):
     """
     Sends instant push alert to all registered admin LINE accounts.
+    Disabled by default to save the LINE free message quota (set ADMIN_LINE_ALERTS=on).
     """
+    if not ADMIN_LINE_ALERTS:
+        return 0
     try:
         admins = database.get_active_admin_subscribers()
         if not admins:
@@ -1365,16 +1390,12 @@ def get_reply_for_text(user_msg, user_id=""):
                 database.toggle_admin_subscriber(a["id"], 0)
         return TextMessage(text="🔕 ปิดการรับแจ้งเตือนสำหรับบัญชี LINE นี้เรียบร้อยแล้วครับ หากต้องการเปิดใหม่ ให้ทางร้านเปิดให้จากหน้าเว็บแอดมินครับ")
 
-    # 1. Check if user typed a phone number (8-10 digits) to track order
-    clean_digits = re.sub(r"[^0-9]", "", user_msg)
-    if len(clean_digits) in [9, 10]:
-        if user_id:
-            database.link_user_phone(clean_digits, user_id)
-        order = database.get_order_by_phone(clean_digits)
-        if order:
-            return get_tracking_flex(order, user_id)
-        else:
-            return TextMessage(text=f"ไม่พบข้อมูลออเดอร์ของเบอร์ {clean_digits} ในระบบครับ\n\nหากคุณลูกค้าสั่งตัดไว้ที่บูทหรือหน้าร้าน สามารถพิมพ์สอบถามแอดมิน หรือโทรติดต่อได้ที่:\n• 085-433-6699 (คุณนก)\n• 092-393-7770 (คุณเสถียร) ได้เลยครับ 👓")
+    # 1. Order status by code or phone: "สถานะ SO-261126-4955" / "สถานะ 0812345678"
+    #    (QR on the shop's card pre-fills this). Plain phone numbers in chat are NOT
+    #    answered any more - customers send them as part of their delivery address.
+    if msg_clean.startswith("สถานะ") or msg_lower.startswith("status"):
+        query = msg_clean.split(maxsplit=1)[1] if len(msg_clean.split(maxsplit=1)) > 1 else ""
+        return get_tracking_reply(user_id, query)
 
     # 2. Rich-menu buttons and card buttons send these exact texts.
     #    Only exact commands get an automatic card - normal chat (prices, questions,
@@ -1382,11 +1403,14 @@ def get_reply_for_text(user_msg, user_id=""):
     command = msg_lower.replace(" ", "")
     MENU_COMMANDS = {
         "โปรโมชั่น": lambda: get_promotion_flex(),
+        "โปรโมชัน": lambda: get_promotion_flex(),
         "พิกัดบูทสัปดาห์นี้": lambda: get_booth_location_flex(),
         "ตารางบูท": lambda: get_booth_location_flex(),
         "บริการหลังการขาย": lambda: get_service_care_flex(),
-        "ติดตามแว่น/พัสดุ": lambda: get_tracking_flex(user_id=user_id),
-        "ติดตามพัสดุ": lambda: get_tracking_flex(user_id=user_id),
+        "ติดตามแว่น/พัสดุ": lambda: get_tracking_reply(user_id),
+        "ติดตามพัสดุ": lambda: get_tracking_reply(user_id),
+        "ติดตามแว่น": lambda: get_tracking_reply(user_id),
+        "เช็กสถานะแว่น": lambda: get_tracking_reply(user_id),
         "โทรติดต่อร้าน": lambda: get_contact_flex(),
         "ติดต่อร้าน": lambda: get_contact_flex(),
         "แผนที่ร้าน": lambda: get_store_location_flex(user_id=user_id),
@@ -1455,8 +1479,8 @@ def submit_address():
     if user_id:
         database.link_user_phone(phone, user_id)
 
-    # If LINE user ID exists, send push message confirmation
-    if user_id:
+    # Confirmation push is opt-in (saves LINE quota); the web page already shows success
+    if user_id and FORM_CONFIRM_PUSH:
         try:
             messaging_api = get_messaging_api()
             confirm_text = (
@@ -1525,7 +1549,7 @@ def submit_booking():
         database.link_user_phone(phone, user_id)
 
     # If LINE user ID exists, send push confirmation to customer
-    if user_id:
+    if user_id and FORM_CONFIRM_PUSH:
         try:
             messaging_api = get_messaging_api()
             confirm_text = (
@@ -1599,9 +1623,7 @@ def admin_logout():
     session.pop("admin_logged_in", None)
     return redirect("/admin/login")
 
-@app.route("/admin", methods=["GET"])
-@admin_required
-def admin():
+def admin_legacy():
     orders = database.get_recent_orders()
     schedules = database.get_active_schedules()
     prescriptions = database.get_all_prescriptions()
@@ -1971,6 +1993,468 @@ def callback():
 
     return "OK", 200
 
+# ==========================================================
+# v2: order tracking, chat inbox, promotions, new dashboard
+# ==========================================================
+import io
+from urllib.parse import quote as _urlquote
+import address_parser
+
+SHOP_PHONE_NOK = "0854336699"
+SHOP_PHONE_SATHIEN = "0923937770"
+BRAND_INK = "#1B2740"
+BRAND_COAT = "#1E6B7A"
+BRAND_MUTED = "#6B7280"
+TH_MONTHS = ["", "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."]
+
+
+def th_date(value):
+    """'2026-12-03' or '2026-12-03 10:00:00' -> '3 ธ.ค.'"""
+    if not value:
+        return ""
+    try:
+        d = datetime.strptime(str(value)[:10], "%Y-%m-%d")
+        return f"{d.day} {TH_MONTHS[d.month]}"
+    except Exception:
+        return str(value)
+
+
+_TITLE_RE = re.compile(r"^(?:(?:คุณ|นางสาว|น\.ส\.|นส\.|ด\.ช\.|ด\.ญ\.)\s*|(?:นาย|นาง)\s+)")
+
+def strip_title(name):
+    """'นาย ปรเมศวร์ มาถึง' -> 'ปรเมศวร์ มาถึง' (so we never print 'คุณนาย ...')"""
+    return _TITLE_RE.sub("", (name or "").strip()).strip()
+
+
+def stage_names(delivery):
+    if delivery == "pickup":
+        return {1: "กำลังทำแว่น", 2: "พร้อมรับแว่น", 3: "รับแว่นแล้ว"}
+    return {1: "กำลังทำแว่น", 2: "แว่นเสร็จแล้ว", 3: "จัดส่งแล้ว"}
+
+
+def flash_url(tracking_no):
+    return f"https://www.flashexpress.co.th/tracking/?se={_urlquote(tracking_no)}"
+
+
+def build_order_bubble(order):
+    stage = database.order_stage(order.get("status"))
+    delivery = order.get("delivery") or ("pickup" if not (order.get("address") or "").strip() else "ship")
+    names = stage_names(delivery)
+    first_name = (strip_title(order.get("customer_name")) or "ลูกค้า").split()[0]
+
+    rows = []
+    for n in (1, 2, 3):
+        done = n <= stage
+        current = n == stage
+        sub = ""
+        if n == 1 and stage == 1 and order.get("due_date"):
+            sub = f"คาดว่าเสร็จ {th_date(order['due_date'])}"
+        if n == 3 and stage == 3 and order.get("tracking_no"):
+            sub = f"Flash {order['tracking_no']}"
+        rows.append({
+            "type": "box", "layout": "horizontal", "spacing": "md", "margin": "md",
+            "contents": [
+                {"type": "box", "layout": "vertical", "width": "14px", "height": "14px",
+                 "cornerRadius": "7px", "offsetTop": "3px",
+                 "backgroundColor": BRAND_COAT if done else "#FFFFFF",
+                 "borderColor": BRAND_COAT if done else "#C9CED6", "borderWidth": "2px",
+                 "contents": []},
+                {"type": "box", "layout": "vertical", "flex": 1, "contents": [
+                    {"type": "text", "text": names[n], "size": "md" if current else "sm",
+                     "weight": "bold" if current else "regular",
+                     "color": BRAND_INK if done else "#9AA1AC"},
+                    *([{"type": "text", "text": sub, "size": "xs", "color": BRAND_COAT, "wrap": True}] if sub else [])
+                ]}
+            ]
+        })
+
+    footer = []
+    if stage == 3 and order.get("tracking_no") and delivery == "ship":
+        footer.append({"type": "button", "style": "primary", "color": BRAND_COAT, "height": "sm",
+                       "action": {"type": "uri", "label": "ติดตามพัสดุ Flash", "uri": flash_url(order["tracking_no"])}})
+    footer.append({"type": "button", "style": "secondary", "height": "sm",
+                   "action": {"type": "uri", "label": "โทรหาร้าน", "uri": f"tel:{SHOP_PHONE_NOK}"}})
+
+    return {
+        "type": "bubble", "size": "kilo",
+        "header": {"type": "box", "layout": "vertical", "paddingAll": "16px", "backgroundColor": BRAND_INK,
+                   "contents": [
+                       {"type": "text", "text": "เสถียรการแว่น", "size": "xs", "color": "#B8C2D6"},
+                       {"type": "text", "text": f"แว่นของคุณ{first_name}", "size": "lg", "weight": "bold",
+                        "color": "#FFFFFF", "wrap": True},
+                       {"type": "text", "text": order.get("order_no", ""), "size": "xxs", "color": "#B8C2D6"}
+                   ]},
+        "body": {"type": "box", "layout": "vertical", "paddingAll": "16px", "contents": rows},
+        "footer": {"type": "box", "layout": "vertical", "spacing": "sm", "contents": footer}
+    }
+
+
+def build_orders_flex(orders):
+    bubbles = [build_order_bubble(o) for o in orders[:5]]
+    contents = bubbles[0] if len(bubbles) == 1 else {"type": "carousel", "contents": bubbles}
+    return FlexMessage(alt_text="สถานะแว่นของคุณ - เสถียรการแว่น",
+                       contents=FlexContainer.from_json(json.dumps(contents)))
+
+
+def get_tracking_reply(user_id, query=""):
+    if query:
+        found = database.find_orders_by_phone_or_no(query)
+        if not found:
+            return TextMessage(text=(
+                "ยังไม่พบแว่นจากข้อมูลนี้ครับ ลองตรวจเลขอีกครั้ง\n"
+                "หรือทักแชทนี้ได้เลย คุณเสถียร / คุณนกจะช่วยเช็กให้ครับ"))
+        if user_id:
+            database.bind_orders_to_user([o["id"] for o in found], user_id)
+        return build_orders_flex(found)
+
+    orders = database.get_orders_by_user(user_id) if user_id else []
+    if not orders:
+        return TextMessage(text=(
+            "ยังไม่พบแว่นที่ผูกกับ LINE นี้ครับ\n\n"
+            "พิมพ์คำว่า สถานะ ตามด้วยเบอร์โทรที่ให้ร้านไว้ได้เลย\n"
+            "เช่น  สถานะ 0812345678"))
+    recent = [o for o in orders if database.order_stage(o.get("status")) < 3] or orders[:1]
+    return build_orders_flex(recent)
+
+
+def notify_customer_stage(order_id):
+    """One push per order, only at the moment the customer actually needs it:
+    'ready' for pickup orders, 'shipped' for delivery orders."""
+    order = database.get_order(order_id)
+    if not order or not order.get("line_user_id") or not order.get("notify_customer"):
+        return False
+    stage = database.order_stage(order.get("status"))
+    target = 2 if order.get("delivery") == "pickup" else 3
+    if stage < target or (order.get("notified_stage") or 0) >= target:
+        return False
+    try:
+        get_messaging_api().push_message(PushMessageRequest(
+            to=order["line_user_id"], messages=[build_orders_flex([order])]))
+        database.update_order_fields(order_id, notified_stage=target)
+        print(f"[SUCCESS] Notified customer of order {order['order_no']} stage {target}")
+        return True
+    except Exception as e:
+        print(f"[WARN] Customer notify failed for {order.get('order_no')}: {e}")
+        return False
+
+
+_profile_checked = {}
+
+def capture_inbox(user_id, msg_type, text="", line_message_id=""):
+    if not user_id or (text and text.startswith("#")):
+        return
+    try:
+        database.add_inbox_message(user_id, msg_type, text, line_message_id)
+        last = _profile_checked.get(user_id, 0)
+        known = database.get_line_user(user_id) or {}
+        if time.time() - last > 6 * 3600 or not known.get("display_name"):
+            _profile_checked[user_id] = time.time()
+            prof = get_messaging_api().get_profile(user_id)  # free API call, not a message
+            database.update_line_user_profile(user_id, prof.display_name or "", prof.picture_url or "")
+    except Exception as e:
+        print(f"[WARN] Inbox capture: {e}")
+
+
+def build_promotion_carousel(promos):
+    if not promos:
+        return TextMessage(text=(
+            "ตอนนี้ร้านยังไม่มีโปรโมชั่นพิเศษครับ\n"
+            "ทักแชทสอบถามคุณเสถียร / คุณนกได้เลย ยินดีให้คำปรึกษาครับ 👓"))
+    bubbles = []
+    for p in promos[:10]:
+        accent = p.get("color") or BRAND_COAT
+        title = (p.get("title") or "โปรโมชั่น").strip()
+        body = []
+        if p.get("tag"):
+            body.append({"type": "box", "layout": "baseline", "contents": [
+                {"type": "text", "text": p["tag"].strip(), "size": "xs", "weight": "bold", "color": accent, "wrap": True}]})
+        body.append({"type": "text", "text": title, "size": "xl", "weight": "bold", "color": BRAND_INK,
+                     "wrap": True, "margin": "sm"})
+        if (p.get("price") or "").strip():
+            price = p["price"].strip()
+            price = price if any(ch in price for ch in "฿บาท") else f"฿{price.rstrip('-')}"
+            body.append({"type": "text", "text": price, "size": "xxl", "weight": "bold", "color": accent, "margin": "sm"})
+        lines = [l.strip() for l in (p.get("details") or "").split("\n") if l.strip()][:6]
+        for line in lines:
+            body.append({"type": "text", "text": line, "size": "sm", "color": "#4A5568", "wrap": True, "margin": "sm"})
+        if p.get("expires_on"):
+            body.append({"type": "text", "text": f"ถึง {th_date(p['expires_on'])} เท่านั้น", "size": "xs",
+                         "color": BRAND_MUTED, "margin": "md"})
+        bubble = {
+            "type": "bubble", "size": "kilo",
+            "body": {"type": "box", "layout": "vertical", "paddingAll": "16px", "contents": body},
+            "footer": {"type": "box", "layout": "vertical", "spacing": "sm", "contents": [
+                {"type": "button", "style": "primary", "color": accent, "height": "sm",
+                 "action": {"type": "message", "label": "สนใจโปรนี้", "text": f"สนใจโปร: {title}"[:300]}},
+                {"type": "button", "style": "link", "height": "sm", "color": BRAND_INK,
+                 "action": {"type": "uri", "label": "โทรหาร้าน", "uri": f"tel:{SHOP_PHONE_NOK}"}}
+            ]}
+        }
+        img = p.get("image_url")
+        if img:
+            bubble["hero"] = {"type": "image", "url": f"{BASE_URL}{img}" if img.startswith("/") else img,
+                              "size": "full", "aspectRatio": "1:1", "aspectMode": "cover"}
+        bubbles.append(bubble)
+    contents = bubbles[0] if len(bubbles) == 1 else {"type": "carousel", "contents": bubbles}
+    return FlexMessage(alt_text="โปรโมชั่น เสถียรการแว่น", contents=FlexContainer.from_json(json.dumps(contents)))
+
+
+# ---------------------------- Dashboard API ----------------------------
+def _api_guard():
+    # Same-origin fetch from the dashboard only (simple CSRF protection)
+    if request.headers.get("X-Requested-With") != "fetch":
+        abort(403)
+
+
+def _order_view(o):
+    stage = database.order_stage(o.get("status"))
+    delivery = o.get("delivery") or "ship"
+    return {
+        "id": o["id"], "order_no": o.get("order_no"), "customer_name": o.get("customer_name") or "",
+        "phone": o.get("phone") or "", "address": o.get("address") or "", "details": o.get("order_details") or "",
+        "status": o.get("status") or "", "stage": stage, "stage_name": stage_names(delivery)[stage],
+        "delivery": delivery, "due_date": o.get("due_date") or "", "tracking_no": o.get("tracking_no") or "",
+        "notify": bool(o.get("notify_customer", 1)), "linked": bool(o.get("line_user_id")),
+        "created_at": o.get("created_at") or "", "updated_at": o.get("updated_at") or "",
+    }
+
+
+def _promo_view(p):
+    return {k: p.get(k) for k in ("id", "title", "price", "tag", "details", "color", "image_url", "expires_on", "sort_order")} | {
+        "is_active": bool(p.get("is_active"))}
+
+
+def _inbox_view():
+    threads = database.get_inbox_threads()
+    for t in threads:
+        texts = [m["text"] for m in t["messages"] if m["type"] == "text" and m["text"]]
+        sug = address_parser.parse(texts) if texts else {"name": "", "phone": "", "address": "", "postcode": "", "missing": []}
+        if not sug.get("phone") and t.get("known_phone"):
+            sug["phone"] = t["known_phone"]
+            sug["missing"] = [m for m in sug.get("missing", []) if m != "เบอร์โทร"]
+        t["suggestion"] = sug
+        t["has_image"] = any(m["type"] == "image" for m in t["messages"])
+    return threads
+
+
+@app.route("/admin", methods=["GET"])
+@admin_required
+def admin():
+    return render_template("admin_app.html")
+
+
+@app.route("/admin/classic", methods=["GET"])
+@admin_required
+def admin_classic():
+    return admin_legacy()
+
+
+@app.route("/admin/api/state", methods=["GET"])
+@admin_required
+def admin_api_state():
+    _api_guard()
+    return jsonify({
+        "orders": [_order_view(o) for o in database.get_orders_for_board()],
+        "inbox": _inbox_view(),
+        "promotions": [_promo_view(p) for p in database.get_all_promotions()],
+        "schedules": database.get_all_schedules(),
+        "today": datetime.now().strftime("%Y-%m-%d"),
+    })
+
+
+@app.route("/admin/api/orders", methods=["POST"])
+@admin_required
+def admin_api_create_order():
+    _api_guard()
+    d = request.get_json(force=True) or {}
+    name = (d.get("customer_name") or "").strip()
+    phone = re.sub(r"\D", "", d.get("phone") or "")
+    if not name:
+        return jsonify({"ok": False, "error": "กรุณาใส่ชื่อลูกค้า"}), 400
+    delivery = "pickup" if d.get("delivery") == "pickup" else "ship"
+    if delivery == "ship" and len((d.get("address") or "").strip()) < 10:
+        return jsonify({"ok": False, "error": "กรุณาใส่ที่อยู่จัดส่ง หรือเลือก 'รับที่ร้าน/บูท'"}), 400
+    order_id, order_no = database.create_order_v2(
+        (d.get("line_user_id") or "").strip(), name, phone, (d.get("address") or "").strip(),
+        (d.get("details") or "").strip(), delivery, (d.get("due_date") or "").strip(),
+        1 if d.get("notify", True) else 0, d.get("inbox_ids") or [])
+    return jsonify({"ok": True, "order": _order_view(database.get_order(order_id))})
+
+
+@app.route("/admin/api/orders/<int:order_id>", methods=["POST"])
+@admin_required
+def admin_api_update_order(order_id):
+    _api_guard()
+    order = database.get_order(order_id)
+    if not order:
+        return jsonify({"ok": False, "error": "ไม่พบออเดอร์"}), 404
+    d = request.get_json(force=True) or {}
+    fields = {}
+    for k_in, k_db in (("customer_name", "customer_name"), ("address", "address"), ("details", "order_details"),
+                       ("due_date", "due_date"), ("tracking_no", "tracking_no")):
+        if k_in in d:
+            fields[k_db] = (d[k_in] or "").strip()
+    if "phone" in d:
+        fields["phone"] = re.sub(r"\D", "", d["phone"] or "")
+    if "delivery" in d:
+        fields["delivery"] = "pickup" if d["delivery"] == "pickup" else "ship"
+    if "notify" in d:
+        fields["notify_customer"] = 1 if d["notify"] else 0
+    if "stage" in d:
+        stage = max(1, min(3, int(d["stage"])))
+        delivery = fields.get("delivery") or order.get("delivery") or "ship"
+        fields["status"] = stage_names(delivery)[stage]
+    database.update_order_fields(order_id, **fields)
+    notified = notify_customer_stage(order_id) if "stage" in d else False
+    return jsonify({"ok": True, "notified": notified, "order": _order_view(database.get_order(order_id))})
+
+
+@app.route("/admin/api/inbox/<user_id>/dismiss", methods=["POST"])
+@admin_required
+def admin_api_dismiss_inbox(user_id):
+    _api_guard()
+    database.dismiss_inbox_user(user_id)
+    return jsonify({"ok": True})
+
+
+@app.route("/admin/inbox_image/<message_id>", methods=["GET"])
+@admin_required
+def admin_inbox_image(message_id):
+    if not re.fullmatch(r"\d{1,30}", message_id):
+        abort(404)
+    cache_path = os.path.join("/tmp", f"line_img_{message_id}.jpg")
+    if not os.path.exists(cache_path):
+        try:
+            token = os.getenv("LINE_CHANNEL_ACCESS_TOKEN", CHANNEL_ACCESS_TOKEN).strip()
+            blob = MessagingApiBlob(ApiClient(Configuration(access_token=token)))
+            data = blob.get_message_content(message_id)
+            with open(cache_path, "wb") as f:
+                f.write(data)
+        except Exception as e:
+            print(f"[WARN] Could not load LINE image {message_id}: {e}")
+            abort(404)
+    resp = send_file(cache_path, mimetype="image/jpeg")
+    resp.headers["Cache-Control"] = "private, max-age=86400"
+    return resp
+
+
+ALLOWED_PROMO_EXT = {".jpg", ".jpeg", ".png", ".webp"}
+
+@app.route("/admin/api/promotions", methods=["POST"])
+@admin_required
+def admin_api_save_promotion():
+    _api_guard()
+    f = request.form
+    promo_id = int(f.get("id") or 0) or None
+    title = (f.get("title") or "").strip()
+    if not title:
+        return jsonify({"ok": False, "error": "กรุณาใส่ชื่อโปรโมชั่น"}), 400
+    existing = database.get_promotion(promo_id) if promo_id else None
+    image_url = (existing or {}).get("image_url") or ""
+    if f.get("remove_image") == "1":
+        image_url = ""
+    upload = request.files.get("image")
+    if upload and upload.filename:
+        ext = os.path.splitext(upload.filename)[1].lower() or ".jpg"
+        if ext not in ALLOWED_PROMO_EXT:
+            return jsonify({"ok": False, "error": "รองรับเฉพาะรูป JPG / PNG / WEBP"}), 400
+        data = upload.read()
+        if len(data) > 8 * 1024 * 1024:
+            return jsonify({"ok": False, "error": "รูปใหญ่เกิน 8 MB"}), 400
+        safe_name = f"promo_{int(time.time())}_{secrets.token_hex(4)}{ext}"
+        filepath = os.path.join(PROMOTIONS_FOLDER, safe_name)
+        with open(filepath, "wb") as out:
+            out.write(data)
+        image_url = f"/static/promotions/{safe_name}"
+        database.async_upload_file_to_cloud(filepath, f"uploads/promotions/{safe_name}")
+    color = f.get("color") or BRAND_COAT
+    if not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
+        color = BRAND_COAT
+    pid = database.save_promotion(promo_id, title, (f.get("price") or "").strip(), (f.get("tag") or "").strip(),
+                                  (f.get("details") or "").strip(), color, image_url,
+                                  (f.get("expires_on") or "").strip(), 1 if f.get("is_active", "1") == "1" else 0)
+    return jsonify({"ok": True, "promotion": _promo_view(database.get_promotion(pid))})
+
+
+@app.route("/admin/api/promotions/<int:promo_id>/active", methods=["POST"])
+@admin_required
+def admin_api_promo_active(promo_id):
+    _api_guard()
+    database.set_promotion_active(promo_id, bool((request.get_json(force=True) or {}).get("active")))
+    return jsonify({"ok": True})
+
+
+@app.route("/admin/api/promotions/order", methods=["POST"])
+@admin_required
+def admin_api_promo_order():
+    _api_guard()
+    ids = (request.get_json(force=True) or {}).get("ids") or []
+    database.reorder_promotions([int(i) for i in ids])
+    return jsonify({"ok": True})
+
+
+@app.route("/admin/api/promotions/<int:promo_id>/delete", methods=["POST"])
+@admin_required
+def admin_api_promo_delete(promo_id):
+    _api_guard()
+    database.delete_promotion(promo_id)
+    return jsonify({"ok": True})
+
+
+@app.route("/admin/api/booth", methods=["POST"])
+@admin_required
+def admin_api_booth():
+    _api_guard()
+    d = request.get_json(force=True) or {}
+    date_range, location = (d.get("date_range") or "").strip(), (d.get("location") or "").strip()
+    if d.get("id") and "is_active" in d and not location:
+        sched = next((s for s in database.get_all_schedules() if s["id"] == int(d["id"])), None)
+        if sched:
+            database.save_booth_schedule(sched["id"], sched["date_range"], sched["location"], sched.get("note") or "",
+                                         1 if d["is_active"] else 0)
+        return jsonify({"ok": True, "schedules": database.get_all_schedules()})
+    if not date_range or not location:
+        return jsonify({"ok": False, "error": "กรุณาใส่ช่วงวันและสถานที่"}), 400
+    database.save_booth_schedule(int(d.get("id") or 0) or None, date_range, location, (d.get("note") or "").strip(),
+                                 1 if d.get("is_active", True) else 0)
+    return jsonify({"ok": True, "schedules": database.get_all_schedules()})
+
+
+_bot_basic_id = {"value": os.getenv("LINE_BASIC_ID", "").strip()}
+
+def get_bot_basic_id():
+    if not _bot_basic_id["value"]:
+        try:
+            _bot_basic_id["value"] = get_messaging_api().get_bot_info().basic_id or ""
+        except Exception as e:
+            print(f"[WARN] Could not read LINE basic ID: {e}")
+    return _bot_basic_id["value"]
+
+
+@app.route("/admin/order/<int:order_id>/card", methods=["GET"])
+@admin_required
+def admin_order_card(order_id):
+    import qrcode
+    import qrcode.image.svg
+    order = database.get_order(order_id)
+    if not order:
+        abort(404)
+    basic_id = get_bot_basic_id()
+    text = f"สถานะ {order['order_no']}"
+    link = f"https://line.me/R/oaMessage/{basic_id}/?{_urlquote(text)}" if basic_id else ""
+    svg = ""
+    if link:
+        img = qrcode.make(link, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=1)
+        buf = io.BytesIO()
+        img.save(buf)
+        svg = buf.getvalue().decode("utf-8")
+        svg = svg[svg.find("<svg"):]
+    view = _order_view(order)
+    view["display_name"] = strip_title(view["customer_name"]) or view["customer_name"]
+    return render_template("order_card.html", order=view, qr_svg=svg, link=link,
+                           due=th_date(view["due_date"]), check_text=text)
+
+
 @handler.add(FollowEvent)
 def handle_follow(event):
     messaging_api = get_messaging_api()
@@ -2001,6 +2485,9 @@ def handle_message(event):
     user_msg = event.message.text.strip()
     msg = get_reply_for_text(user_msg, user_id)
     if msg is None:
+        # Not a menu command: keep a copy so the shop can turn it into an order
+        # from the dashboard (e.g. a delivery address). No reply is sent.
+        capture_inbox(user_id, "text", text=user_msg, line_message_id=event.message.id)
         return  # left for the shop to answer personally
     messaging_api.reply_message(
         ReplyMessageRequest(
@@ -2008,6 +2495,11 @@ def handle_message(event):
             messages=[msg]
         )
     )
+
+@handler.add(MessageEvent, message=ImageMessageContent)
+def handle_image(event):
+    # Payment slips / photos: no reply, just keep a reference for the dashboard inbox
+    capture_inbox(event.source.user_id, "image", line_message_id=event.message.id)
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", 5000))

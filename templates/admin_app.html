@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  {% include "_shop_head.html" %}
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="/static/css/admin.css?v=1">
+  <title>หลังร้าน - เสถียรการแว่น</title>
+</head>
+<body class="admin">
+
+<header class="appbar">
+  <div class="mini-chart" aria-hidden="true"><span>E</span><span>E</span><span>E</span></div>
+  <div>
+    <h1>เสถียรการแว่น</h1>
+    <div class="sub" id="todayLabel">หลังร้าน</div>
+  </div>
+  <div class="spacer"></div>
+  <a class="quiet" href="/admin/logout">ออกจากระบบ</a>
+</header>
+
+<nav class="tabbar" aria-label="เมนูหลังร้าน">
+  <button class="tab active" data-tab="orders" aria-current="page">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="13" r="3.5"/><circle cx="17" cy="13" r="3.5"/><path d="M10.5 13h3M3.5 13 2 9M20.5 13 22 9"/></svg>
+    ออเดอร์แว่น
+  </button>
+  <button class="tab" data-tab="inbox">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>
+    ข้อความลูกค้า
+    <span class="badge" id="inboxBadge" hidden>0</span>
+  </button>
+  <button class="tab" data-tab="promos">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg>
+    โปรโมชั่น
+  </button>
+  <button class="tab" data-tab="booth">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+    ตารางบูท
+  </button>
+</nav>
+
+<main class="wrap">
+  <!-- ORDERS -->
+  <section class="view active" id="view-orders" aria-labelledby="h-orders">
+    <div class="view-head">
+      <div><h2 id="h-orders">ออเดอร์แว่น</h2><p>กดปุ่มเดียวเพื่อเลื่อนสถานะ ลูกค้าเห็นสถานะในเมนู "ติดตามแว่น" ทันที</p></div>
+    </div>
+    <div class="seg" role="tablist" id="orderFilter">
+      <button class="on" data-f="1">กำลังทำ<span class="n" id="n1"></span></button>
+      <button data-f="2">เสร็จแล้ว<span class="n" id="n2"></span></button>
+      <button data-f="3">ส่งแล้ว<span class="n" id="n3"></span></button>
+    </div>
+    <div class="list" id="orderList"><div class="skel"></div><div class="skel"></div></div>
+  </section>
+
+  <!-- INBOX -->
+  <section class="view" id="view-inbox" aria-labelledby="h-inbox">
+    <div class="view-head">
+      <div><h2 id="h-inbox">ข้อความลูกค้า</h2><p>ข้อความที่ลูกค้าพิมพ์ในแชท 3 วันล่าสุด กดสร้างออเดอร์ได้เลย ระบบดึงชื่อ เบอร์ ที่อยู่ให้</p></div>
+    </div>
+    <div class="list" id="inboxList"></div>
+  </section>
+
+  <!-- PROMOTIONS -->
+  <section class="view" id="view-promos" aria-labelledby="h-promos">
+    <div class="view-head">
+      <div><h2 id="h-promos">โปรโมชั่น</h2><p>ลูกค้าเห็นเมื่อกดเมนู "โปรโมชั่น" เรียงตามลำดับนี้</p></div>
+    </div>
+    <div class="list" id="promoList"></div>
+  </section>
+
+  <!-- BOOTH -->
+  <section class="view" id="view-booth" aria-labelledby="h-booth">
+    <div class="view-head">
+      <div><h2 id="h-booth">ตารางบูท</h2><p>รายการที่เปิดอยู่จะแสดงเมื่อลูกค้ากด "พิกัดบูทสัปดาห์นี้"</p></div>
+    </div>
+    <div class="list" id="boothList"></div>
+  </section>
+
+  <p class="foot-link">ข้อมูลนัดหมายและค่าสายตาเดิมยังเก็บไว้ครบ ดูได้ที่ <a href="/admin/classic">หน้าหลังร้านแบบเดิม</a></p>
+</main>
+
+<button class="fab" id="fab" type="button">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  <span id="fabLabel">ออเดอร์ใหม่</span>
+</button>
+
+<div class="scrim" id="scrim"></div>
+
+<!-- Order sheet -->
+<section class="sheet" id="orderSheet" role="dialog" aria-modal="true" aria-labelledby="orderSheetTitle">
+  <div class="grab"></div>
+  <h3 id="orderSheetTitle">ออเดอร์ใหม่</h3>
+  <div class="notice notice-err form-error" id="orderErr" role="alert"></div>
+  <form id="orderForm" novalidate>
+    <div class="field">
+      <label class="label" for="o_name">ชื่อลูกค้า</label>
+      <input class="input" id="o_name" autocomplete="off">
+    </div>
+    <div class="field">
+      <label class="label" for="o_phone">เบอร์โทร</label>
+      <input class="input" id="o_phone" type="tel" inputmode="tel" autocomplete="off">
+    </div>
+    <div class="field">
+      <span class="label">รับแว่นแบบไหน</span>
+      <div class="seg-choice">
+        <label><input type="radio" name="o_delivery" value="ship" checked>ส่ง Flash</label>
+        <label><input type="radio" name="o_delivery" value="pickup">รับที่ร้าน/บูท</label>
+      </div>
+    </div>
+    <div class="field" id="o_addr_wrap">
+      <label class="label" for="o_address">ที่อยู่จัดส่ง</label>
+      <textarea class="textarea" id="o_address" rows="3"></textarea>
+    </div>
+    <div class="field">
+      <label class="label" for="o_details">รายละเอียดแว่น <span class="opt">(ไม่บังคับ)</span></label>
+      <input class="input" id="o_details" placeholder="เช่น กรอบดำ เลนส์ Blue Block">
+    </div>
+    <div class="field">
+      <label class="label" for="o_due">คาดว่าเสร็จวันที่</label>
+      <input class="input" id="o_due" type="date">
+      <div class="quick" id="dueQuick">
+        <button type="button" data-d="3">อีก 3 วัน</button>
+        <button type="button" data-d="7">อีก 7 วัน</button>
+        <button type="button" data-d="14">อีก 14 วัน</button>
+      </div>
+    </div>
+    <div class="field" id="o_notify_wrap">
+      <label class="switch"><input type="checkbox" id="o_notify" checked><span class="track-s"></span><span id="o_notify_text">ส่ง LINE แจ้งลูกค้า 1 ครั้งเมื่อส่งของ</span></label>
+      <p class="hint">ใช้โควตา LINE 1 ข้อความต่อออเดอร์ ลูกค้ากดดูสถานะเองได้เสมอโดยไม่เสียโควตา</p>
+    </div>
+    <div class="sheet-actions">
+      <button type="button" class="btn btn-ghost" data-close>ยกเลิก</button>
+      <button type="submit" class="btn" id="orderSave">บันทึกออเดอร์</button>
+    </div>
+  </form>
+</section>
+
+<!-- Ship sheet -->
+<section class="sheet" id="shipSheet" role="dialog" aria-modal="true" aria-labelledby="shipTitle">
+  <div class="grab"></div>
+  <h3 id="shipTitle">ส่งแว่นแล้ว</h3>
+  <p class="card-meta" id="shipWho"></p>
+  <form id="shipForm" novalidate>
+    <div class="field" style="margin-top:14px">
+      <label class="label" for="s_track">เลขพัสดุ Flash</label>
+      <input class="input" id="s_track" autocomplete="off" autocapitalize="characters" placeholder="เช่น TH0123456789A">
+      <p class="hint" id="shipHint"></p>
+    </div>
+    <div class="sheet-actions">
+      <button type="button" class="btn btn-ghost" data-close>ยกเลิก</button>
+      <button type="submit" class="btn btn-coat" id="shipSave">ยืนยันส่งแล้ว</button>
+    </div>
+  </form>
+</section>
+
+<!-- Promotion sheet -->
+<section class="sheet" id="promoSheet" role="dialog" aria-modal="true" aria-labelledby="promoTitle">
+  <div class="grab"></div>
+  <h3 id="promoTitle">โปรโมชั่นใหม่</h3>
+  <div class="notice notice-err form-error" id="promoErr" role="alert"></div>
+  <form id="promoForm" novalidate>
+    <div class="field">
+      <span class="label">รูปโปรโมชั่น</span>
+      <button type="button" class="photo-pick" id="photoPick">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        <span>แตะเพื่อถ่ายรูปหรือเลือกรูป</span>
+      </button>
+      <input type="file" id="p_image" accept="image/*" hidden>
+      <div class="quick"><button type="button" id="removePhoto" hidden>เอารูปออก</button></div>
+    </div>
+    <div class="field">
+      <label class="label" for="p_title">ชื่อโปรโมชั่น</label>
+      <input class="input" id="p_title" placeholder="เช่น แว่นกรองแสงพร้อมกรอบ">
+    </div>
+    <div class="row-2">
+      <div class="field">
+        <label class="label" for="p_price">ราคา <span class="opt">(ไม่บังคับ)</span></label>
+        <input class="input" id="p_price" inputmode="decimal" placeholder="1,490">
+      </div>
+      <div class="field">
+        <label class="label" for="p_exp">ใช้ได้ถึง <span class="opt">(ไม่บังคับ)</span></label>
+        <input class="input" id="p_exp" type="date">
+      </div>
+    </div>
+    <div class="field">
+      <label class="label" for="p_tag">ข้อความเด่นสั้น ๆ <span class="opt">(ไม่บังคับ)</span></label>
+      <input class="input" id="p_tag" maxlength="40" placeholder="เช่น ขายดี / เฉพาะเดือนนี้">
+    </div>
+    <div class="field">
+      <label class="label" for="p_details">รายละเอียด <span class="opt">(บรรทัดละ 1 ข้อ)</span></label>
+      <textarea class="textarea" id="p_details" rows="4" placeholder="กรอบ TR90 น้ำหนักเบา&#10;เลนส์กรองแสงสีฟ้า&#10;ตรวจวัดสายตาฟรี"></textarea>
+    </div>
+    <div class="field">
+      <span class="label">สีของโปร</span>
+      <div class="swatches" id="swatches"></div>
+    </div>
+    <div class="field">
+      <label class="switch"><input type="checkbox" id="p_active" checked><span class="track-s"></span>แสดงให้ลูกค้าเห็น</label>
+    </div>
+    <div class="line-preview" aria-label="ตัวอย่างใน LINE">
+      <p class="lbl">ตัวอย่างที่ลูกค้าจะเห็นใน LINE</p>
+      <div class="lp-card" id="lpCard"></div>
+    </div>
+    <div class="sheet-actions">
+      <button type="button" class="btn btn-ghost" data-close>ยกเลิก</button>
+      <button type="submit" class="btn" id="promoSave">บันทึกโปรโมชั่น</button>
+    </div>
+  </form>
+</section>
+
+<!-- Booth sheet -->
+<section class="sheet" id="boothSheet" role="dialog" aria-modal="true" aria-labelledby="boothTitle">
+  <div class="grab"></div>
+  <h3 id="boothTitle">เพิ่มตารางบูท</h3>
+  <div class="notice notice-err form-error" id="boothErr" role="alert"></div>
+  <form id="boothForm" novalidate>
+    <div class="field">
+      <label class="label" for="b_range">ช่วงวัน</label>
+      <input class="input" id="b_range" placeholder="เช่น 1-5 ธ.ค. หรือ สัปดาห์นี้">
+    </div>
+    <div class="field">
+      <label class="label" for="b_loc">สถานที่</label>
+      <input class="input" id="b_loc" placeholder="เช่น กรมสรรพากร อาคาร 1 ชั้น 1">
+    </div>
+    <div class="field">
+      <label class="label" for="b_note">หมายเหตุ <span class="opt">(ไม่บังคับ)</span></label>
+      <input class="input" id="b_note" placeholder="เช่น 08:30-15:00 น.">
+    </div>
+    <div class="sheet-actions">
+      <button type="button" class="btn btn-ghost" data-close>ยกเลิก</button>
+      <button type="submit" class="btn" id="boothSave">บันทึก</button>
+    </div>
+  </form>
+</section>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span><button id="toastAction" hidden></button></div>
+<div class="lightbox" id="lightbox"><img alt="รูปจากลูกค้า"></div>
+
+<script src="/static/js/admin.js?v=1"></script>
+</body>
+</html>

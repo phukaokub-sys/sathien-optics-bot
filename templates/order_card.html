@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  {% include "_shop_head.html" %}
+  <meta name="robots" content="noindex">
+  <title>การ์ดติดตามแว่น {{ order.order_no }}</title>
+  <style>
+    body { background: #EEF0F3; }
+    .sheet-page { max-width: 420px; margin: 24px auto; padding: 0 16px; }
+    .rx-card { background: #fff; border-radius: 18px; padding: 24px; border: 1px solid var(--line); }
+    .rx-card .chart { margin-bottom: 10px; }
+    .rx-card h1 { margin: 0; font-family: var(--serif); font-size: 24px; }
+    .rx-card .who { margin: 16px 0 2px; font-size: 18px; font-weight: 700; }
+    .rx-card .no { color: var(--muted); font-size: 14px; }
+    .qr { display: grid; grid-template-columns: 132px 1fr; gap: 16px; align-items: center; margin-top: 18px; padding-top: 18px; border-top: 1px dashed var(--line); }
+    .qr svg { width: 132px; height: 132px; }
+    .qr p { margin: 0 0 6px; font-size: 15px; line-height: 1.5; }
+    .qr .alt { color: var(--muted); font-size: 13px; }
+    .due { margin-top: 10px; color: var(--coat); font-weight: 600; }
+    .actions { display: flex; gap: 10px; margin-top: 16px; }
+    @media print {
+      body { background: #fff; }
+      .actions, .noprint { display: none !important; }
+      .sheet-page { margin: 0; }
+      .rx-card { border: 1px solid #999; }
+    }
+  </style>
+</head>
+<body>
+<div class="sheet-page">
+  <div class="rx-card">
+    <div class="chart" aria-hidden="true"><span>E</span><span>E</span><span>E</span><span>E</span><span>E</span><span>E</span></div>
+    <h1>เสถียรการแว่น</h1>
+    <p class="who">คุณ{{ order.display_name }}</p>
+    <p class="no">ออเดอร์ {{ order.order_no }}</p>
+    {% if due %}<p class="due">คาดว่าแว่นเสร็จ {{ due }}</p>{% endif %}
+    <div class="qr">
+      {% if qr_svg %}{{ qr_svg|safe }}{% else %}<div class="notice notice-warn">ยังอ่านรหัส LINE ร้านไม่ได้ ใส่ LINE_BASIC_ID ใน Render</div>{% endif %}
+      <div>
+        <p>สแกนเพื่อดูว่าแว่นเสร็จหรือยัง ใน LINE ร้าน</p>
+        <p class="alt">หรือพิมพ์ในแชทร้าน<br><b>{{ check_text }}</b></p>
+      </div>
+    </div>
+  </div>
+  <div class="actions noprint">
+    <button class="btn" onclick="window.print()">พิมพ์การ์ด</button>
+  </div>
+  <p class="hint noprint" style="text-align:center;margin-top:12px">บันทึกเป็นรูปแล้วส่งให้ลูกค้าทางแชท หรือพิมพ์แนบไปกับใบเสร็จ</p>
+</div>
+</body>
+</html>

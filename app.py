@@ -306,78 +306,7 @@ def get_store_location_flex(user_id=""):
     return FlexMessage(alt_text="พิกัดร้าน เสถียรการแว่น (ศูนย์ราชการ อาคาร B & สตูดิโอติวานนท์-รังสิต)", contents=FlexContainer.from_json(json.dumps(carousel)))
 
 
-def get_booth_location_flex():
-    schedules = database.get_active_schedules()
-    schedule_boxes = []
-
-    if schedules:
-        for s in schedules:
-            schedule_boxes.append({
-                "type": "box",
-                "layout": "vertical",
-                "backgroundColor": "#FFF7ED",
-                "cornerRadius": "md",
-                "paddingAll": "md",
-                "borderColor": "#FDBA74",
-                "borderWidth": "light",
-                "contents": [
-                    {"type": "text", "text": f"📅 {s['date_range']}", "size": "sm", "weight": "bold", "color": "#EA580C"},
-                    {"type": "text", "text": s['location'], "size": "sm", "weight": "bold", "color": "#1E293B", "wrap": True, "margin": "xs"},
-                    {"type": "text", "text": s['note'] if s['note'] else "บริการตรวจวัดสายตาและตัดประกอบแว่น", "size": "xs", "color": "#64748B", "wrap": True, "margin": "xs"}
-                ]
-            })
-    else:
-        schedule_boxes.append({
-            "type": "text",
-            "text": "ช่วงนี้คุณพ่อประจำอยู่ที่ร้านหลัก ศูนย์ราชการ อาคาร B ครับ",
-            "size": "sm",
-            "color": "#475569"
-        })
-
-    bubble_json = {
-        "type": "bubble",
-        "header": {
-            "type": "box",
-            "layout": "vertical",
-            "backgroundColor": "#EA580C",
-            "contents": [
-                {"type": "text", "text": "🎪 เสถียรการแว่น สัญจร", "weight": "bold", "color": "#FFEDD5", "size": "md"},
-                {"type": "text", "text": "พิกัดออกบูทของคุณพ่อ", "weight": "bold", "color": "#FFFFFF", "size": "xl", "margin": "xs"}
-            ]
-        },
-        "body": {
-            "type": "box",
-            "layout": "vertical",
-            "spacing": "md",
-            "contents": [
-                {"type": "text", "text": "ตารางออกบูทตรวจวัดสายตาและตัดแว่น:", "size": "xs", "color": "#888888", "weight": "bold"},
-                *schedule_boxes,
-                {"type": "text", "text": "📞 โทรเช็กพิกัดหน้างานได้โดยตรงเลยครับ", "size": "xs", "color": "#EA580C", "weight": "bold"}
-            ]
-        },
-        "footer": {
-            "type": "box",
-            "layout": "vertical",
-            "spacing": "sm",
-            "contents": [
-                {
-                    "type": "button",
-                    "style": "primary",
-                    "color": "#EA580C",
-                    "action": {
-                        "type": "uri",
-                        "label": "📞 โทรหาคุณเสถียร",
-                        "uri": "tel:0923937770"
-                    }
-                }
-            ]
-        }
-    }
-    return FlexMessage(alt_text="พิกัดออกบูท เสถียรการแว่น", contents=FlexContainer.from_json(json.dumps(bubble_json)))
-
-
 BASE_URL = os.getenv("BASE_URL", "https://sathien-optics-bot.onrender.com").rstrip("/")
-
 def get_tracking_flex(order=None, user_id=""):
     if order:
         status_color = "#10B981" if "เสร็จ" in order['status'] or "จัดส่ง" in order['status'] else "#F59E0B"
@@ -869,143 +798,6 @@ def get_prescription_flex(user_id=None, phone=None):
         }
     }
     return FlexMessage(alt_text="ขอประวัติสลิปสายตา เสถียรการแว่น", contents=FlexContainer.from_json(json.dumps(bubble_json)))
-
-
-def get_service_care_flex():
-    bubble_json = {
-        "type": "bubble",
-        "hero": {
-            "type": "image",
-            "url": f"{BASE_URL}/static/images/bg_diwty_titanium.jpg",
-            "size": "full",
-            "aspectRatio": "20:13",
-            "aspectMode": "cover"
-        },
-        "header": {
-            "type": "box",
-            "layout": "vertical",
-            "backgroundColor": "#DB2777",
-            "contents": [
-                {"type": "text", "text": "🛠️ เสถียรการแว่น ใส่ใจดูแล", "weight": "bold", "color": "#FCE7F3", "size": "md"},
-                {"type": "text", "text": "บริการหลังการขาย", "weight": "bold", "color": "#FFFFFF", "size": "xl", "margin": "xs"}
-            ]
-        },
-        "body": {
-            "type": "box",
-            "layout": "vertical",
-            "spacing": "md",
-            "contents": [
-                {
-                    "type": "text",
-                    "text": "ทางร้านเสถียรการแว่นยินดีดูแลคุณลูกค้าทุกท่านด้วยใจจริงครับ 😊",
-                    "size": "sm",
-                    "color": "#1E293B",
-                    "weight": "bold",
-                    "wrap": True
-                },
-                {
-                    "type": "box",
-                    "layout": "vertical",
-                    "backgroundColor": "#FDF2F8",
-                    "cornerRadius": "lg",
-                    "paddingAll": "md",
-                    "borderColor": "#FBCFE8",
-                    "borderWidth": "light",
-                    "contents": [
-                        {"type": "text", "text": "👓 หากแว่นตามีปัญหาการใช้งาน:", "size": "sm", "weight": "bold", "color": "#BE185D"},
-                        {"type": "text", "text": "• แว่นหลวม ไม่กระชับรูปหน้า\n• ใส่แล้วไม่สบายตา หรือแป้นจมูกหลุด\n• สามารถติดต่อ 'คุณเสถียร' ได้โดยตรงเลยครับ ทางร้านยินดีปรับแต่งและดูแลให้เต็มที่ครับ", "size": "xs", "color": "#374151", "wrap": True, "margin": "xs"}
-                    ]
-                }
-            ]
-        },
-        "footer": {
-            "type": "box",
-            "layout": "vertical",
-            "spacing": "sm",
-            "contents": [
-                {
-                    "type": "button",
-                    "style": "primary",
-                    "color": "#DB2777",
-                    "action": {
-                        "type": "uri",
-                        "label": "📞 โทรหาคุณเสถียร",
-                        "uri": "tel:0923937770"
-                    }
-                },
-                {
-                    "type": "button",
-                    "style": "secondary",
-                    "action": {
-                        "type": "uri",
-                        "label": "📞 โทรหาคุณนก",
-                        "uri": "tel:0854336699"
-                    }
-                }
-            ]
-        }
-    }
-    return FlexMessage(alt_text="บริการหลังการขาย เสถียรการแว่น", contents=FlexContainer.from_json(json.dumps(bubble_json)))
-
-
-def get_contact_flex():
-    bubble_json = {
-        "type": "bubble",
-        "hero": {
-            "type": "image",
-            "url": f"{BASE_URL}/static/images/bg_diwty_titanium.jpg",
-            "size": "full",
-            "aspectRatio": "20:13",
-            "aspectMode": "cover"
-        },
-        "header": {
-            "type": "box",
-            "layout": "vertical",
-            "backgroundColor": "#E11D48",
-            "contents": [
-                {"type": "text", "text": "📞 ติดต่อร้านเสถียรการแว่น", "weight": "bold", "color": "#FFE4E6", "size": "md"},
-                {"type": "text", "text": "ยินดีให้บริการทุกท่านครับ", "weight": "bold", "color": "#FFFFFF", "size": "xl", "margin": "xs"}
-            ]
-        },
-        "body": {
-            "type": "box",
-            "layout": "vertical",
-            "spacing": "sm",
-            "contents": [
-                {"type": "text", "text": "สามารถโทรติดต่อสอบถามได้ที่เบอร์:", "size": "xs", "color": "#475569"},
-                {"type": "text", "text": "• คุณนก: 085-433-6699", "size": "md", "weight": "bold", "color": "#1E293B"},
-                {"type": "text", "text": "• คุณเสถียร: 092-393-7770", "size": "md", "weight": "bold", "color": "#1E293B"},
-                {"type": "text", "text": "หรือพิมพ์ข้อความทิ้งไว้ในแชทนี้ได้เลยครับ", "size": "xs", "color": "#64748B", "margin": "sm"}
-            ]
-        },
-        "footer": {
-            "type": "box",
-            "layout": "vertical",
-            "spacing": "sm",
-            "contents": [
-                {
-                    "type": "button",
-                    "style": "primary",
-                    "color": "#E11D48",
-                    "action": {
-                        "type": "uri",
-                        "label": "📞 โทรหาคุณนก",
-                        "uri": "tel:0854336699"
-                    }
-                },
-                {
-                    "type": "button",
-                    "style": "secondary",
-                    "action": {
-                        "type": "uri",
-                        "label": "📞 โทรหาคุณเสถียร",
-                        "uri": "tel:0923937770"
-                    }
-                }
-            ]
-        }
-    }
-    return FlexMessage(alt_text="เบอร์โทรติดต่อ เสถียรการแว่น", contents=FlexContainer.from_json(json.dumps(bubble_json)))
 
 
 def get_appointment_flex(user_id=""):
@@ -2036,56 +1828,80 @@ def flash_url(tracking_no):
     return f"https://www.flashexpress.co.th/tracking/?se={_urlquote(tracking_no)}"
 
 
+def _stage_context(stage, delivery, order):
+    if stage == 1:
+        due = order.get("due_date")
+        return ("ช่างกำลังประกอบแว่นให้", f"คาดว่าเสร็จ {th_date(due)}" if due else "")
+    if stage == 2:
+        return ("กำลังแพ็กเตรียมส่ง Flash", "") if delivery == "ship" \
+            else ("มารับได้ที่ร้านหรือบูทเลย", "")
+    if delivery == "ship":
+        return ("รอรับพัสดุภายใน 1-3 วัน", "")
+    return ("รับแว่นเรียบร้อย", "ขอบคุณที่ใช้บริการเสถียรการแว่น")
+
+
 def build_order_bubble(order):
     stage = database.order_stage(order.get("status"))
     delivery = order.get("delivery") or ("pickup" if not (order.get("address") or "").strip() else "ship")
     names = stage_names(delivery)
     first_name = (strip_title(order.get("customer_name")) or "ลูกค้า").split()[0]
+    line1, line2 = _stage_context(stage, delivery, order)
+    updated = th_date(order.get("updated_at") or order.get("created_at"))
 
-    rows = []
+    # progress bar: 3 rounded segments + labels
+    bars, labels = [], []
     for n in (1, 2, 3):
         done = n <= stage
-        current = n == stage
-        sub = ""
-        if n == 1 and stage == 1 and order.get("due_date"):
-            sub = f"คาดว่าเสร็จ {th_date(order['due_date'])}"
-        if n == 3 and stage == 3 and order.get("tracking_no"):
-            sub = f"Flash {order['tracking_no']}"
-        rows.append({
-            "type": "box", "layout": "horizontal", "spacing": "md", "margin": "md",
-            "contents": [
-                {"type": "box", "layout": "vertical", "width": "14px", "height": "14px",
-                 "cornerRadius": "7px", "offsetTop": "3px",
-                 "backgroundColor": BRAND_COAT if done else "#FFFFFF",
-                 "borderColor": BRAND_COAT if done else "#C9CED6", "borderWidth": "2px",
-                 "contents": []},
-                {"type": "box", "layout": "vertical", "flex": 1, "contents": [
-                    {"type": "text", "text": names[n], "size": "md" if current else "sm",
-                     "weight": "bold" if current else "regular",
-                     "color": BRAND_INK if done else "#9AA1AC"},
-                    *([{"type": "text", "text": sub, "size": "xs", "color": BRAND_COAT, "wrap": True}] if sub else [])
-                ]}
-            ]
-        })
+        bars.append({"type": "box", "layout": "vertical", "flex": 1, "height": "6px", "cornerRadius": "3px",
+                     "backgroundColor": BRAND_COAT if done else "#E3E7ED", "contents": []})
+        labels.append({"type": "text", "text": names[n], "flex": 1, "size": "xxs", "align": "center",
+                       "weight": "bold" if n == stage else "regular",
+                       "color": BRAND_INK if done else "#9AA1AC", "wrap": True})
+
+    def info(label, value):
+        return {"type": "box", "layout": "horizontal", "margin": "md", "contents": [
+            {"type": "text", "text": label, "size": "sm", "color": BRAND_MUTED, "flex": 4},
+            {"type": "text", "text": value, "size": "sm", "color": BRAND_INK, "weight": "bold", "flex": 6,
+             "align": "end", "wrap": True}]}
+
+    rows = [info("รับแว่นแบบ", "ส่ง Flash Express" if delivery == "ship" else "รับที่ร้าน / บูท"),
+            info("เลขออเดอร์", order.get("order_no", ""))]
+    if order.get("tracking_no"):
+        rows.append(info("เลขพัสดุ", order["tracking_no"]))
+    rows.append(info("อัปเดตล่าสุด", updated or "-"))
 
     footer = []
-    if stage == 3 and order.get("tracking_no") and delivery == "ship":
-        footer.append({"type": "button", "style": "primary", "color": BRAND_COAT, "height": "sm",
+    if delivery == "ship" and stage == 3 and order.get("tracking_no"):
+        footer.append({"type": "button", "style": "primary", "color": BRAND_COAT, "height": "md",
                        "action": {"type": "uri", "label": "ติดตามพัสดุ Flash", "uri": flash_url(order["tracking_no"])}})
-    footer.append({"type": "button", "style": "secondary", "height": "sm",
+    elif delivery == "pickup" and stage == 2:
+        footer.append({"type": "button", "style": "primary", "color": BRAND_COAT, "height": "md",
+                       "action": {"type": "message", "label": "ดูบูทสัปดาห์นี้", "text": "พิกัดบูทสัปดาห์นี้"}})
+    footer.append({"type": "button", "style": "link", "height": "sm", "color": BRAND_INK,
                    "action": {"type": "uri", "label": "โทรหาร้าน", "uri": f"tel:{SHOP_PHONE_NOK}"}})
 
     return {
-        "type": "bubble", "size": "kilo",
-        "header": {"type": "box", "layout": "vertical", "paddingAll": "16px", "backgroundColor": BRAND_INK,
-                   "contents": [
-                       {"type": "text", "text": "เสถียรการแว่น", "size": "xs", "color": "#B8C2D6"},
-                       {"type": "text", "text": f"แว่นของคุณ{first_name}", "size": "lg", "weight": "bold",
-                        "color": "#FFFFFF", "wrap": True},
-                       {"type": "text", "text": order.get("order_no", ""), "size": "xxs", "color": "#B8C2D6"}
-                   ]},
-        "body": {"type": "box", "layout": "vertical", "paddingAll": "16px", "contents": rows},
-        "footer": {"type": "box", "layout": "vertical", "spacing": "sm", "contents": footer}
+        "type": "bubble", "size": "mega",
+        "header": {
+            "type": "box", "layout": "vertical", "paddingAll": "20px", "paddingBottom": "22px",
+            "background": {"type": "linearGradient", "angle": "135deg", "startColor": BRAND_INK, "endColor": "#24506A"},
+            "contents": [
+                {"type": "box", "layout": "horizontal", "contents": [
+                    {"type": "text", "text": f"แว่นของคุณ{first_name}", "size": "sm", "color": "#D7E0EC", "flex": 1, "weight": "bold"},
+                    {"type": "text", "text": "เสถียรการแว่น", "size": "xxs", "color": "#8FA3BD", "align": "end", "gravity": "center"}]},
+                {"type": "text", "text": names[stage], "size": "xxl", "weight": "bold", "color": "#FFFFFF", "margin": "lg"},
+                {"type": "text", "text": line1, "size": "sm", "color": "#D7E0EC", "wrap": True, "margin": "xs"},
+                *([{"type": "text", "text": line2, "size": "sm", "color": "#9FD3DC", "weight": "bold", "wrap": True, "margin": "md"}] if line2 else [])
+            ]},
+        "body": {
+            "type": "box", "layout": "vertical", "paddingAll": "20px", "contents": [
+                {"type": "box", "layout": "horizontal", "spacing": "xs", "contents": bars},
+                {"type": "box", "layout": "horizontal", "spacing": "xs", "margin": "sm", "contents": labels},
+                {"type": "separator", "margin": "xl", "color": "#EEF0F3"},
+                *rows
+            ]},
+        "footer": {"type": "box", "layout": "vertical", "spacing": "sm", "paddingTop": "0px", "contents": footer},
+        "styles": {"footer": {"separator": False}}
     }
 
 
@@ -2455,6 +2271,136 @@ def admin_order_card(order_id):
                            due=th_date(view["due_date"]), check_text=text)
 
 
+
+
+# ---------- unified card style for menu destinations (v3) ----------
+def _brand_header(kicker, title, subtitle=""):
+    return {"type": "box", "layout": "vertical", "paddingAll": "20px",
+            "background": {"type": "linearGradient", "angle": "135deg", "startColor": BRAND_INK, "endColor": "#24506A"},
+            "contents": [
+                {"type": "text", "text": kicker, "size": "xs", "color": "#9FD3DC", "weight": "bold"},
+                {"type": "text", "text": title, "size": "xxl", "weight": "bold", "color": "#FFFFFF", "margin": "sm", "wrap": True},
+                *([{"type": "text", "text": subtitle, "size": "sm", "color": "#D7E0EC", "wrap": True, "margin": "xs"}] if subtitle else [])]}
+
+
+def _call_buttons():
+    return [
+        {"type": "button", "style": "primary", "color": BRAND_COAT, "height": "md",
+         "action": {"type": "uri", "label": "โทรหาคุณนก", "uri": f"tel:{SHOP_PHONE_NOK}"}},
+        {"type": "button", "style": "secondary", "height": "md",
+         "action": {"type": "uri", "label": "โทรหาคุณเสถียร", "uri": f"tel:{SHOP_PHONE_SATHIEN}"}}]
+
+
+def _bubble(header, body_contents, footer_contents):
+    return {"type": "bubble", "size": "mega", "header": header,
+            "body": {"type": "box", "layout": "vertical", "paddingAll": "20px", "contents": body_contents},
+            "footer": {"type": "box", "layout": "vertical", "spacing": "sm", "paddingTop": "0px", "contents": footer_contents}}
+
+
+def _flex(alt, bubble):
+    return FlexMessage(alt_text=alt, contents=FlexContainer.from_json(json.dumps(bubble)))
+
+
+def _point(text, sub=""):
+    return {"type": "box", "layout": "horizontal", "spacing": "md", "margin": "lg", "contents": [
+        {"type": "box", "layout": "vertical", "width": "8px", "height": "8px", "cornerRadius": "4px",
+         "backgroundColor": BRAND_COAT, "offsetTop": "7px", "contents": []},
+        {"type": "box", "layout": "vertical", "flex": 1, "contents": [
+            {"type": "text", "text": text, "size": "md", "weight": "bold", "color": BRAND_INK, "wrap": True},
+            *([{"type": "text", "text": sub, "size": "sm", "color": BRAND_MUTED, "wrap": True}] if sub else [])]}]}
+
+
+def get_booth_location_flex():
+    schedules = database.get_active_schedules()
+    body = []
+    if schedules:
+        for i, s in enumerate(schedules[:5]):
+            body.append({"type": "box", "layout": "vertical", "paddingAll": "14px", "cornerRadius": "12px",
+                         "backgroundColor": "#EEF6F7" if i == 0 else "#F4F5F7", "margin": "none" if i == 0 else "md",
+                         "contents": [
+                             {"type": "text", "text": s["date_range"], "size": "xs", "weight": "bold", "color": BRAND_COAT},
+                             {"type": "text", "text": s["location"], "size": "md", "weight": "bold", "color": BRAND_INK, "wrap": True, "margin": "xs"},
+                             *([{"type": "text", "text": s["note"], "size": "sm", "color": BRAND_MUTED, "wrap": True, "margin": "xs"}] if s.get("note") else [])]})
+    else:
+        body.append({"type": "text", "text": "ช่วงนี้คุณพ่อประจำอยู่ที่ร้านหลัก ศูนย์ราชการ แจ้งวัฒนะ อาคาร B ชั้น 1 (ตรงข้าม AIS)",
+                     "size": "md", "color": BRAND_INK, "wrap": True})
+    body.append({"type": "text", "text": "ก่อนไป โทรเช็กพิกัดหน้างานได้เลย", "size": "sm", "color": BRAND_MUTED, "margin": "lg", "wrap": True})
+    bubble = _bubble(_brand_header("เสถียรการแว่น สัญจร", "บูทสัปดาห์นี้", "ตรวจวัดสายตาและตัดแว่นนอกสถานที่"), body,
+                     [{"type": "button", "style": "primary", "color": BRAND_COAT, "height": "md",
+                       "action": {"type": "uri", "label": "โทรหาคุณเสถียร", "uri": f"tel:{SHOP_PHONE_SATHIEN}"}}])
+    return _flex("บูทสัปดาห์นี้ - เสถียรการแว่น", bubble)
+
+
+def get_service_care_flex():
+    body = [
+        {"type": "text", "text": "แว่นจากร้านเรา ดูแลให้ฟรีตลอดการใช้งาน", "size": "md", "color": BRAND_INK, "wrap": True},
+        _point("ดัดทรงให้กระชับหน้า", "แว่นหลวม ไหล หรือเบี้ยว"),
+        _point("เปลี่ยนแป้นจมูก ขันน็อต", "แป้นหลุด เหลือง หรือน็อตหลวม"),
+        _point("ล้างทำความสะอาด", "ด้วยน้ำยาสำหรับเลนส์โดยเฉพาะ"),
+        {"type": "text", "text": "แวะมาที่ร้านหรือบูทได้เลย หรือโทรถามก่อนก็ได้", "size": "sm", "color": BRAND_MUTED, "wrap": True, "margin": "xl"}]
+    bubble = _bubble(_brand_header("บริการหลังการขาย", "ดูแลแว่นฟรี"), body, _call_buttons())
+    return _flex("ดูแลแว่นฟรี - เสถียรการแว่น", bubble)
+
+
+def get_contact_flex():
+    body = [
+        _point("คุณนก", "085-433-6699 · ดูแลร้าน ออเดอร์ และการจัดส่ง"),
+        _point("คุณเสถียร", "092-393-7770 · ช่างตรวจวัดสายตาและประกอบแว่น"),
+        {"type": "text", "text": "หรือพิมพ์ข้อความไว้ในแชทนี้ เราจะตอบกลับโดยเร็ว", "size": "sm", "color": BRAND_MUTED, "wrap": True, "margin": "xl"}]
+    bubble = _bubble(_brand_header("ติดต่อเรา", "โทรหาร้าน", "เสถียรการแว่น ยินดีให้บริการ"), body, _call_buttons())
+    return _flex("โทรหาร้าน - เสถียรการแว่น", bubble)
+
+
+# ---------- rich menu v3: applied once automatically on server start ----------
+RICH_MENU_NAME = "Sathien_v3_single_sheet"
+RICH_MENU_MAP_URI = "https://maps.app.goo.gl/4PYEPsbsrqpmZeXy6?g_st=al"
+
+def rich_menu_v3_payload():
+    cw, ch = 833, 843
+    actions = [
+        {"type": "message", "label": "เช็กสถานะแว่น", "text": "ติดตามแว่น / พัสดุ"},
+        {"type": "message", "label": "โปรโมชั่น", "text": "โปรโมชั่น"},
+        {"type": "message", "label": "บูทสัปดาห์นี้", "text": "พิกัดบูทสัปดาห์นี้"},
+        {"type": "uri", "label": "แผนที่ร้าน", "uri": RICH_MENU_MAP_URI},
+        {"type": "message", "label": "ดูแลแว่นฟรี", "text": "บริการหลังการขาย"},
+        {"type": "message", "label": "โทรหาร้าน", "text": "โทรติดต่อร้าน"},
+    ]
+    areas = []
+    for i, act in enumerate(actions):
+        col, row = i % 3, i // 3
+        areas.append({"bounds": {"x": col * cw, "y": row * ch, "width": 2500 - 2 * cw if col == 2 else cw,
+                                 "height": 1686 - ch if row == 1 else ch}, "action": act})
+    return {"size": {"width": 2500, "height": 1686}, "selected": True, "name": RICH_MENU_NAME,
+            "chatBarText": "เมนู", "areas": areas}
+
+
+def ensure_rich_menu_v3():
+    """Create + set the v3 rich menu as default once. Old menus are left in place (not deleted)."""
+    import requests as _rq
+    token = os.getenv("LINE_CHANNEL_ACCESS_TOKEN", CHANNEL_ACCESS_TOKEN).strip()
+    if not token or os.getenv("RICH_MENU_AUTO", "on").lower() == "off":
+        return
+    h = {"Authorization": f"Bearer {token}"}
+    try:
+        cur = _rq.get("https://api.line.me/v2/bot/user/all/richmenu", headers=h, timeout=10)
+        if cur.status_code == 200:
+            info = _rq.get(f"https://api.line.me/v2/bot/richmenu/{cur.json().get('richMenuId')}", headers=h, timeout=10)
+            if info.status_code == 200 and info.json().get("name") == RICH_MENU_NAME:
+                return  # already live
+        created = _rq.post("https://api.line.me/v2/bot/richmenu", headers={**h, "Content-Type": "application/json"},
+                           data=json.dumps(rich_menu_v3_payload()), timeout=15)
+        created.raise_for_status()
+        rm_id = created.json()["richMenuId"]
+        with open(os.path.join(os.path.dirname(__file__), "rich_menu_v3.jpg"), "rb") as f:
+            up = _rq.post(f"https://api-data.line.me/v2/bot/richmenu/{rm_id}/content",
+                          headers={**h, "Content-Type": "image/jpeg"}, data=f.read(), timeout=30)
+        up.raise_for_status()
+        _rq.post(f"https://api.line.me/v2/bot/user/all/richmenu/{rm_id}", headers=h, timeout=10).raise_for_status()
+        print(f"[SUCCESS] Rich menu v3 is now the default ({rm_id})")
+    except Exception as e:
+        print(f"[WARN] Rich menu v3 not applied: {e}")
+
+
 @handler.add(FollowEvent)
 def handle_follow(event):
     messaging_api = get_messaging_api()
@@ -2500,6 +2446,13 @@ def handle_message(event):
 def handle_image(event):
     # Payment slips / photos: no reply, just keep a reference for the dashboard inbox
     capture_inbox(event.source.user_id, "image", line_message_id=event.message.id)
+
+threading_started = False
+try:
+    import threading as _th
+    _th.Thread(target=ensure_rich_menu_v3, daemon=True).start()
+except Exception as _e:
+    print(f"[WARN] rich menu thread: {_e}")
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", 5000))

@@ -840,7 +840,7 @@ def order_stage(status):
     s = status or ""
     if any(k in s for k in ["จัดส่งแล้ว", "ส่งแล้ว", "ส่งมอบ", "รับแล้ว", "รับแว่นแล้ว"]):
         return 3
-    if "เสร็จ" in s:
+    if "เสร็จ" in s or "พร้อมรับ" in s:
         return 2
     return 1
 

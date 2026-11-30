@@ -833,6 +833,15 @@ def migrate_v2():
     _add_column(cur, "promotions", "expires_on", "TEXT")
     _add_column(cur, "line_users", "picture_url", "TEXT")
     cur.execute("""
+    CREATE TABLE IF NOT EXISTS push_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        to_user TEXT,
+        reason TEXT,
+        ok INTEGER DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+    cur.execute("""
     CREATE TABLE IF NOT EXISTS promo_images (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         promo_id INTEGER NOT NULL,
@@ -1139,6 +1148,29 @@ def delete_promo_image(img_id):
     conn.commit()
     conn.close()
     async_backup_db()
+
+# ---------- LINE push log (every message that uses the monthly quota) ----------
+def log_push(to_user, reason, ok=True):
+    conn = get_db()
+    conn.execute("INSERT INTO push_log (to_user, reason, ok) VALUES (?, ?, ?)", (to_user, reason, 1 if ok else 0))
+    conn.commit()
+    conn.close()
+    debounced_backup(30)
+
+def get_push_log(limit=30):
+    conn = get_db()
+    rows = conn.execute("""
+    SELECT p.*, u.display_name FROM push_log p LEFT JOIN line_users u ON u.user_id = p.to_user
+    ORDER BY p.id DESC LIMIT ?""", (limit,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+def count_push_this_month():
+    conn = get_db()
+    n = conn.execute("""SELECT COUNT(*) FROM push_log WHERE ok = 1
+                        AND created_at >= datetime('now', 'start of month')""").fetchone()[0]
+    conn.close()
+    return n
 
 if __name__ == "__main__":
     init_db()

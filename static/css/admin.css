@@ -281,3 +281,20 @@ body.admin { background: var(--paper); padding-bottom: 92px; }
 .lp2-thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
 .lp2-thumb { position: relative; aspect-ratio: 1/1; border-radius: 10px; background: #E3E7ED center/cover no-repeat; overflow: hidden; }
 .lp2-more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.5); color: #fff; font-size: 20px; font-weight: 700; }
+
+/* ---------- LINE quota ---------- */
+.quota-pill { border: 1px solid var(--line, #E3E3DC); background: #fff; color: var(--ink); border-radius: 999px;
+  padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.quota-pill.warn { border-color: #E0A23A; background: #FFF6E5; color: #8A5A00; }
+.quota-pill.full { border-color: #C2453D; background: #FDECEA; color: #9B2C25; }
+.quota-pill:focus-visible { outline: 3px solid var(--coat); outline-offset: 2px; }
+.quota-bar { height: 12px; border-radius: 999px; background: #ECEDE6; overflow: hidden; margin: 14px 0 8px; }
+.quota-bar span { display: block; height: 100%; width: 0; background: var(--coat); border-radius: inherit; transition: width .5s ease; }
+.quota-bar span.warn { background: #E0A23A; } .quota-bar span.full { background: #C2453D; }
+.quota-h { margin: 18px 0 6px; font-size: 15px; }
+.quota-log { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; }
+.quota-log li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid #EEEEE8; font-size: 14px; }
+.quota-log li small { color: var(--muted); white-space: nowrap; }
+.quota-log li.fail { color: #9B2C25; }
+.quota-log .empty { color: var(--muted); justify-content: center; }
+@media (prefers-reduced-motion: reduce) { .quota-bar span { transition: none; } }

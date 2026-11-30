@@ -104,6 +104,24 @@ except Exception as _e:
 ADMIN_LINE_ALERTS = os.getenv("ADMIN_LINE_ALERTS", "off").strip().lower() == "on"
 FORM_CONFIRM_PUSH = os.getenv("FORM_CONFIRM_PUSH", "off").strip().lower() == "on"
 
+
+def send_push(to, messages, reason):
+    """The ONLY way this app sends a push (= uses the LINE monthly quota). Every send is logged."""
+    if not to:
+        return False
+    try:
+        get_messaging_api().push_message(PushMessageRequest(to=to, messages=messages))
+        database.log_push(to, reason, True)
+        print(f"[PUSH] {reason} -> {to[:8]}...", flush=True)
+        return True
+    except Exception as e:
+        try:
+            database.log_push(to, f"{reason} (ส่งไม่สำเร็จ)", False)
+        except Exception:
+            pass
+        print(f"[WARN] Push failed ({reason}): {e}", flush=True)
+        return False
+
 CHANNEL_SECRET = os.getenv("LINE_CHANNEL_SECRET", "").strip()
 CHANNEL_ACCESS_TOKEN = os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "").strip()
 
@@ -1104,13 +1122,8 @@ def notify_all_admins(alert_text, flex_message=None):
                     msgs = [flex_message]
                 else:
                     msgs = [TextMessage(text=alert_text)]
-                messaging_api.push_message(
-                    PushMessageRequest(
-                        to=uid,
-                        messages=msgs
-                    )
-                )
-                count += 1
+                if send_push(uid, msgs, "แจ้งเตือนแอดมิน"):
+                    count += 1
                 print(f"[SUCCESS] Pushed admin alert to {admin.get('name', 'Admin')} ({uid[:8]}...)")
             except Exception as err:
                 print(f"[WARN] Failed to push to admin {uid}: {err}")
@@ -1283,7 +1296,7 @@ def submit_address():
                 f"ที่อยู่: {addr}\n\n"
                 f"เมื่อตัดประกอบแว่นเสร็จแล้ว ทางร้านจะแจ้งให้ทราบผ่านแชทนี้ทันทีครับ 👓"
             )
-            messaging_api.push_message(PushMessageRequest(to=user_id, messages=[TextMessage(text=confirm_text)]))
+            send_push(user_id, [TextMessage(text=confirm_text)], "ยืนยันฟอร์ม")
         except Exception as e:
             print(f"[WARN] Failed to push confirmation: {e}")
 
@@ -1353,7 +1366,7 @@ def submit_booking():
                 f"บริการ: {service}\n\n"
                 f"คุณเสถียรหรือคุณนกจะโทรยืนยันเวลาเพื่อเตรียมการต้อนรับอย่างดีที่สุดครับ 👓"
             )
-            messaging_api.push_message(PushMessageRequest(to=user_id, messages=[TextMessage(text=confirm_text)]))
+            send_push(user_id, [TextMessage(text=confirm_text)], "ยืนยันฟอร์ม")
         except Exception as e:
             print(f"[WARN] Failed to push booking confirmation to user: {e}")
 
@@ -1605,12 +1618,8 @@ def add_prescription_route():
     # 2. Push to customer ONLY IF they have a known, verified LINE account (never random latest user)
     if resolved_uid and not resolved_uid.startswith("Utest_"):
         try:
-            messaging_api = get_messaging_api()
             greeting = f"🎉 เสถียรการแว่น ขอส่งผลตรวจวัดสายตาของ '{patient_name}' ({relation}) เรียบร้อยแล้วครับ สามารถเปิดดูข้อมูลสลิปด้านล่างนี้ได้ตลอดเวลาครับ 👓"
-            messaging_api.push_message(PushMessageRequest(
-                to=resolved_uid,
-                messages=[TextMessage(text=greeting), rx_flex]
-            ))
+            send_push(resolved_uid, [TextMessage(text=greeting), rx_flex], "ส่งสลิปค่าสายตา")
             print(f"[SUCCESS] Pushed prescription flex to customer LINE: {resolved_uid}")
         except Exception as e:
             print(f"[WARN] Failed to push prescription to customer: {e}")
@@ -1650,27 +1659,9 @@ def update_order():
         order = cur.fetchone()
         conn.close()
 
-        target_user_id = ""
-        if order and order["line_user_id"]:
-            target_user_id = order["line_user_id"]
-        # PRIVACY: if the order has no LINE account linked, do not message a random customer.
-
-        # Send push notification to customer
-        if target_user_id:
-            try:
-                messaging_api = get_messaging_api()
-                msg_body = f"👓 เสถียรการแว่น ขอแจ้งอัปเดตสถานะแว่นตาของคุณ ({order['customer_name']}):\n\nสถานะ: {status}"
-                if tracking_no:
-                    msg_body += f"\n\nเลขพัสดุ Flash Express: {tracking_no}\nตรวจสอบสถานะ: https://www.flashexpress.co.th/tracking/?se={tracking_no}"
-                elif "เสร็จ" in status:
-                    msg_body += f"\n\nคุณลูกค้าสามารถแวะมารับแว่นที่บูทได้เลยครับ! หากหาบูทไม่เจอ โทรติดต่อ 092-393-7770 (คุณเสถียร) ได้เลยครับ ✨"
-                elif "ส่งมอบ" in status:
-                    msg_body += f"\n\nทางร้านกำลังเดินทางไปส่งมอบให้ถึงมือคุณลูกค้า หากใกล้ถึงแล้วจะโทรประสานงานนะครับ 🚗"
-
-                messaging_api.push_message(PushMessageRequest(to=target_user_id, messages=[TextMessage(text=msg_body)]))
-                print(f"[SUCCESS] Pushed order update to {target_user_id}")
-            except Exception as e:
-                print(f"[WARN] Failed to send order status push: {e}")
+        # Same rule as the new dashboard: at most ONE push per order (when shipped / ready for pickup)
+        if order:
+            notify_customer_stage(int(order_id))
 
     return redirect("/admin")
 
@@ -1682,17 +1673,7 @@ def add_subscriber_route():
     role = request.form.get("role", "ผู้ดูแลร้าน").strip()
     if line_user_id:
         database.register_admin_subscriber(line_user_id, name=name, role=role)
-        # Send instant welcome message to the registered admin
-        try:
-            messaging_api = get_messaging_api()
-            messaging_api.push_message(
-                PushMessageRequest(
-                    to=line_user_id,
-                    messages=[TextMessage(text=f"🎉 ยินดีต้อนรับ '{name}' เข้าสู่ระบบรับแจ้งเตือนร้านเสถียรการแว่นครับ!\n\n🔔 เมื่อมีออเดอร์ใหม่ หรือมีลูกค้านัดคิวตรวจวัดสายตา ระบบจะส่งข้อความแจ้งเตือนมายัง LINE นี้ทันทีครับ 👓")]
-                )
-            )
-        except Exception as e:
-            print(f"[WARN] Could not send welcome push to new admin {line_user_id}: {e}")
+        # (no welcome push - it used the LINE monthly quota)
     return redirect("/admin#subscribers")
 
 @app.route("/admin/delete_subscriber", methods=["POST"])
@@ -1943,15 +1924,11 @@ def notify_customer_stage(order_id):
     target = 2 if order.get("delivery") == "pickup" else 3
     if stage < target or (order.get("notified_stage") or 0) >= target:
         return False
-    try:
-        get_messaging_api().push_message(PushMessageRequest(
-            to=order["line_user_id"], messages=[build_orders_flex([order])]))
+    reason = f"แจ้งลูกค้า{'แว่นพร้อมรับ' if target == 2 else 'ส่งแว่นแล้ว'} ({order['order_no']})"
+    if send_push(order["line_user_id"], [build_orders_flex([order])], reason):
         database.update_order_fields(order_id, notified_stage=target)
-        print(f"[SUCCESS] Notified customer of order {order['order_no']} stage {target}")
         return True
-    except Exception as e:
-        print(f"[WARN] Customer notify failed for {order.get('order_no')}: {e}")
-        return False
+    return False
 
 
 _profile_checked = {}
@@ -2184,6 +2161,30 @@ def admin_api_state():
         "schedules": database.get_all_schedules(),
         "today": datetime.now().strftime("%Y-%m-%d"),
     })
+
+
+_quota_cache = {"t": 0, "data": None}
+
+@app.route("/admin/api/quota", methods=["GET"])
+@admin_required
+def admin_api_quota():
+    """LINE's own monthly numbers + our log of what used the quota."""
+    _api_guard()
+    if time.time() - _quota_cache["t"] > 300:
+        import requests as _rq
+        token = os.getenv("LINE_CHANNEL_ACCESS_TOKEN", CHANNEL_ACCESS_TOKEN).strip()
+        h = {"Authorization": f"Bearer {token}"}
+        data = {"limit": None, "used": None}
+        try:
+            q = _rq.get("https://api.line.me/v2/bot/message/quota", headers=h, timeout=8).json()
+            u = _rq.get("https://api.line.me/v2/bot/message/quota/consumption", headers=h, timeout=8).json()
+            data = {"limit": q.get("value") if q.get("type") == "limited" else None, "used": u.get("totalUsage")}
+        except Exception as e:
+            print(f"[WARN] quota check failed: {e}")
+        _quota_cache.update(t=time.time(), data=data)
+    log = [{"at": r["created_at"], "reason": r["reason"], "name": r.get("display_name") or "", "ok": bool(r["ok"])}
+           for r in database.get_push_log(40)]
+    return jsonify({"ok": True, **(_quota_cache["data"] or {}), "logged_this_month": database.count_push_this_month(), "log": log})
 
 
 @app.route("/admin/api/orders", methods=["POST"])

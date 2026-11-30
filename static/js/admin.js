@@ -608,6 +608,28 @@
       if (!openSheetEl) { renderOrders(); renderInbox(); renderPromos(); renderBooth(); }
     } catch (err) { if (!quiet && err.message !== "login") toast("โหลดข้อมูลไม่สำเร็จ ลองรีเฟรชหน้า"); }
   }
+  /* ================= LINE quota ================= */
+  async function loadQuota() {
+    try {
+      const q = await api("/admin/api/quota");
+      const used = q.used != null ? q.used : q.logged_this_month, limit = q.limit;
+      const pill = $("#quotaPill"), fill = $("#quotaFill");
+      const ratio = limit ? used / limit : 0, cls = ratio >= 0.9 ? "full" : ratio >= 0.7 ? "warn" : "";
+      pill.hidden = false;
+      pill.className = "quota-pill " + cls;
+      pill.textContent = limit ? `LINE ${used}/${limit}` : `LINE ใช้ไป ${used}`;
+      fill.className = cls; fill.style.width = (limit ? Math.min(100, ratio * 100) : 0) + "%";
+      $("#quotaText").textContent = limit
+        ? `ใช้ไป ${used} จาก ${limit} ข้อความ เหลือ ${Math.max(0, limit - used)} (เริ่มนับใหม่วันที่ 1 ทุกเดือน)`
+        : `ใช้ไป ${used} ข้อความเดือนนี้`;
+      $("#quotaLog").innerHTML = q.log.length
+        ? q.log.map((r) => `<li class="${r.ok ? "" : "fail"}"><span>${esc(r.reason)}${r.name ? " · " + esc(r.name) : ""}</span><small>${esc(timeAgo(r.at))}</small></li>`).join("")
+        : `<li class="empty">ยังไม่มีข้อความที่ใช้โควต้า</li>`;
+    } catch (e) { /* quota is optional */ }
+  }
+  $("#quotaPill").addEventListener("click", () => { loadQuota(); openSheet("#quotaSheet"); });
+  loadQuota();
+
   const startTab = location.hash.slice(1);
   showTab(["orders", "inbox", "promos", "booth"].includes(startTab) ? startTab : "orders");
   load();
